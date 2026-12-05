@@ -535,7 +535,7 @@ subroutine read_and_verify
     # compare the data
     seti $offset = $count * 0x200
     seti $byte_count = 0
-    while $byte_count < 256
+    while $byte_count < 512
       seti $b = buffer $byte_count
       seti $s = scratchpad $offset
       if $b != $s
