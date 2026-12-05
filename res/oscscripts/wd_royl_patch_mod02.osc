@@ -270,6 +270,19 @@ subroutine make_patch
   seti $record_offset = scratchpad $offset w
   seti $offset = $offset + 2
   seti $record_size = scratchpad $offset w
+  if $record_offset < 0x32
+    echo "ERROR! Record 27 starts inside the module header; the module was not patched."
+    previousscript
+  endif
+  if $record_size < 3
+    echo "ERROR! Record 27 is too small to patch; the module was not patched."
+    previousscript
+  endif
+  seti $record_end = $record_offset + $record_size
+  if $record_end > $scratchpad_size
+    echo "ERROR! Record 27 is outside the module; the module was not patched."
+    previousscript
+  endif
   echo ""
   echo "Data record #" $count ":"
   printscratchpad $record_offset $record_size
