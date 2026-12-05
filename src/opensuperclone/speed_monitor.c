@@ -429,8 +429,8 @@ typedef struct
 
 static void speed_window_names(char out[SPEED_NUM_WINDOWS][32])
 {
-  static const char *const names[SPEED_NUM_WINDOWS] = {N_("Last 10 seconds"), N_("Last 30 seconds"), N_("Last 1 minute"),
-                                                       N_("Last 5 minutes"),  N_("Last 15 minutes"), N_("Last 1 hour"), N_("All time")};
+  static const char *const names[SPEED_NUM_WINDOWS] = {N_("Last 10 seconds"), N_("Last 30 seconds"), N_("Last 1 minute"), N_("Last 5 minutes"),
+                                                       N_("Last 15 minutes"), N_("Last 1 hour"),     N_("All time")};
 
   for (size_t i = 0; i < SPEED_NUM_WINDOWS; i++)
   {
@@ -823,7 +823,8 @@ static void speed_draw_hover(cairo_t *cr, const speed_plot_t *p, const speed_uni
 
   for (int i = 0; i < p->count; i++)
   {
-    uint32_t d = speed_points_ccc[i].t_ms > speed_hover_t_ms_ccc ? speed_points_ccc[i].t_ms - speed_hover_t_ms_ccc : speed_hover_t_ms_ccc - speed_points_ccc[i].t_ms;
+    uint32_t d = speed_points_ccc[i].t_ms > speed_hover_t_ms_ccc ? speed_points_ccc[i].t_ms - speed_hover_t_ms_ccc
+                                                                 : speed_hover_t_ms_ccc - speed_points_ccc[i].t_ms;
     if (d < best_delta)
     {
       best_delta = d;
@@ -1012,9 +1013,8 @@ static bool speed_draw_plot(cairo_t *cr, int width, int height)
   speed_draw_border(cr, &plot);
   speed_draw_title(cr, &plot, _("clone speed"));
 
-  static const double cols[] = {SPEED_COL_CURRENT_R, SPEED_COL_CURRENT_G, SPEED_COL_CURRENT_B, SPEED_COL_RECENT_R,
-                                SPEED_COL_RECENT_G,  SPEED_COL_RECENT_B,  SPEED_COL_TOTAL_R,   SPEED_COL_TOTAL_G,
-                                SPEED_COL_TOTAL_B};
+  static const double cols[] = {SPEED_COL_CURRENT_R, SPEED_COL_CURRENT_G, SPEED_COL_CURRENT_B, SPEED_COL_RECENT_R, SPEED_COL_RECENT_G,
+                                SPEED_COL_RECENT_B,  SPEED_COL_TOTAL_R,   SPEED_COL_TOTAL_G,   SPEED_COL_TOTAL_B};
   const char *labels[] = {_("Speed"), _("5m avg"), _("Total avg")};
   speed_draw_legend(cr, &plot, labels, cols, 3);
 
