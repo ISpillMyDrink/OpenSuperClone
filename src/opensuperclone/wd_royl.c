@@ -754,9 +754,33 @@ int wd_royl_validate_rom_ccc(const uint8_t *rom, size_t rom_size)
       wd_royl_set_error_ccc("The ROM block table runs past the end of the ROM at block %u.\n", block_number);
       return -1;
     }
-    if (block_number != 0 && rom[table_offset] != (uint8_t)block_number)
+    if (block_number != 0)
     {
-      break;
+      // An unused table entry is entirely zero. A nonzero entry that does not
+      // contain the expected block number is corruption; stopping there would
+      // silently skip validation of the rest of the image.
+      bool empty_entry = true;
+      size_t entry_byte;
+
+      for (entry_byte = 0; entry_byte < 32; entry_byte++)
+      {
+        if (rom[table_offset + entry_byte] != 0)
+        {
+          empty_entry = false;
+          break;
+        }
+      }
+
+      if (empty_entry)
+      {
+        break;
+      }
+
+      if (rom[table_offset] != (uint8_t)block_number)
+      {
+        wd_royl_set_error_ccc("The ROM block table has an invalid entry for block %u.\n", block_number);
+        return -1;
+      }
     }
 
     checksum_location = wd_royl_le32_ccc(rom + table_offset + 4);
