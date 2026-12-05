@@ -887,7 +887,15 @@ int main(int argc, char **argv)
       }
       else
       {
-        char *filename = strrchr(log_file, '/') + 1;
+        char *filename = strrchr(log_file, '/');
+        if (filename != NULL)
+        {
+          filename++;
+        }
+        else
+        {
+          filename = log_file;
+        }
         snprintf(tempmessage, TEMP_MESSAGE_SIZE, "%s [%s]", window_title, filename);
         gtk_window_set_title(GTK_WINDOW(main_window), tempmessage);
 
@@ -1685,7 +1693,15 @@ void select_file(void)
       }
       else
       {
-        char *filename = strrchr(log_file, '/') + 1;
+        char *filename = strrchr(log_file, '/');
+        if (filename != NULL)
+        {
+          filename++;
+        }
+        else
+        {
+          filename = log_file;
+        }
         snprintf(tempmessage, TEMP_MESSAGE_SIZE, "%s [%s]", window_title, filename);
         gtk_window_set_title(GTK_WINDOW(main_window), tempmessage);
 
