@@ -1941,6 +1941,18 @@ int wd_royl_write_file_ccc(const char *filename, const uint8_t *data, size_t siz
     fclose(file);
     return -1;
   }
+  if (fflush(file) != 0)
+  {
+    wd_royl_set_error_ccc("Unable to flush %s (%s).\n", filename, strerror(errno));
+    fclose(file);
+    return -1;
+  }
+  if (fsync(fileno(file)) != 0)
+  {
+    wd_royl_set_error_ccc("Unable to sync %s to disk (%s).\n", filename, strerror(errno));
+    fclose(file);
+    return -1;
+  }
   if (fclose(file) != 0)
   {
     wd_royl_set_error_ccc("Unable to close %s (%s).\n", filename, strerror(errno));
