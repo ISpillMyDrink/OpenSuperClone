@@ -1691,10 +1691,10 @@ static int asclepius_initial_status(void)
 
 int asclepius_connect(void)
 {
-  if (asclepius_connected)
-  {
-    asclepius_disconnect();
-  }
+  // A failed status read sets asclepius_connected to false but leaves the
+  // poller running and the old descriptor open. Always stop the poller and
+  // close any previous descriptor before opening a new one.
+  asclepius_disconnect();
 
   pthread_mutex_lock(&asclepius_serial_mutex);
 
@@ -1745,13 +1745,14 @@ int asclepius_connect(void)
 
   if (asclepius_initial_status() != 0)
   {
-    // get_status() has already marked the port dead, so this path returns
-    // with the descriptor still open and nothing able to close it:
-    // asclepius_disconnect() only closes a port it believes is connected.
-    // Without this, every failed Connect leaks one descriptor.
-    close(asclepius_serial_port);
-    asclepius_serial_port = -1;
+    pthread_mutex_lock(&asclepius_serial_mutex);
+    if (asclepius_serial_port >= 0)
+    {
+      close(asclepius_serial_port);
+      asclepius_serial_port = -1;
+    }
     asclepius_connected = false;
+    pthread_mutex_unlock(&asclepius_serial_mutex);
     asclepius_serial_release(ASCLEPIUS_PORT_CONTROL);
     return -1;
   }
