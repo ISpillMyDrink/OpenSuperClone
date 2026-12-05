@@ -1,59 +1,123 @@
 name: "Create Release"
 
 on:
-    push:
-        tags:
-            - v*
+  push:
+    tags:
+      - "v[0-9]*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-    build:
-        name: Create Release
-        runs-on: ubuntu-22.04
-        steps:
-            - name: Checkout
-              uses: actions/checkout@v2
+  build:
+    name: Build Packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      # Keep the glibc 2.35 baseline for packages used on older/live systems.
+      # ubuntu-22.04 runners are deprecated and retire on 2027-04-17.
+      # Pinned to the ubuntu:22.04 manifest from 2026-12-05.
+      image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+    steps:
+      - name: Install Prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake git ca-certificates gettext pkg-config xxd rpm \
+            libusb-dev libgtk-3-dev libconfig-dev
 
-            - name: Install Prerequisites
-              run:  sudo apt-get update && sudo apt-get -y install pkg-config libusb-dev libgtk-3-dev gettext libconfig-dev
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-            - name: Build
-              run: |
-                  ./package.sh
+      - name: Mark Workspace Safe for Git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-            - name: Create Pre-Release
-              id: create_prerelease
-              if: contains(github.ref, 'alpha') || contains(github.ref, 'beta')
-              uses: actions/create-release@v1
-              env:
-                GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              with:
-                tag_name: ${{ github.ref }}
-                release_name: OpenSuperClone ${{ github.ref }}
-                draft: false
-                prerelease: true
-                body: |
-                    Pre-release version of OpenSuperClone ${{ github.ref }}, automatically built on Ubuntu 22.04.
-                    This release is not intended for end users, but for developers who want to test the latest features.
-                    Please report any bugs you find on the GitHub issue tracker.
+      - name: Validate Tag
+        run: |
+          case "$GITHUB_REF_NAME" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *)
+              echo "Unexpected tag format: $GITHUB_REF_NAME" >&2
+              exit 1
+              ;;
+          esac
 
-            - name: Create Release
-              id: create_release
-              if: contains(github.ref, 'alpha') == false && contains(github.ref, 'beta') == false
-              uses: actions/create-release@v1
-              env:
-                GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              with:
-                tag_name: ${{ github.ref }}
-                release_name: OpenSuperClone ${{ github.ref }}
-                draft: false
-                prerelease: false
-                body: |
-                    Release version of OpenSuperClone ${{ github.ref }}, automatically built on Ubuntu 22.04.
-                    Please report any bugs you find on the GitHub issue tracker.
+      - name: Validate Tag Version
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          tag_core="${tag_version%%-*}"
+          project_version="$(sed -n 's/^[[:space:]]*VERSION[[:space:]]\{1,\}\([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -n 1)"
 
-            - name: Upload Release Assets
-              uses: alexellis/upload-assets@0.4.0
-              env:
-                GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              with:
-                asset_paths: '["./package/*"]'
+          case "$tag_core" in
+            "$project_version"|"$project_version".*) ;;
+            *)
+              echo "Tag $GITHUB_REF_NAME does not match the CMake project version $project_version" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Build
+        run: ./package.sh
+
+      - name: Generate Checksums
+        run: sha256sum package/*.deb package/*.rpm > package/SHA256SUMS
+
+      - name: Upload Packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: |
+            package/*.deb
+            package/*.rpm
+            package/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    name: Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download Packages
+        uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: package
+
+      - name: Create or Update Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            prerelease=(--prerelease)
+            printf -v notes '%s\n' \
+              "Pre-release build of OpenSuperClone $GITHUB_REF_NAME, automatically built on Ubuntu 22.04." \
+              "This release is not intended for end users, but for developers who want to test the latest features." \
+              "Please report any bugs you find on the GitHub issue tracker."
+          else
+            prerelease=()
+            printf -v notes '%s\n' \
+              "Release build of OpenSuperClone $GITHUB_REF_NAME, automatically built on Ubuntu 22.04." \
+              "Please report any bugs you find on the GitHub issue tracker."
+          fi
+
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" \
+              --title "OpenSuperClone $GITHUB_REF_NAME" \
+              --notes "$notes" "${prerelease[@]}"
+            gh release upload "$GITHUB_REF_NAME" \
+              package/*.deb package/*.rpm package/SHA256SUMS --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              package/*.deb package/*.rpm package/SHA256SUMS \
+              --title "OpenSuperClone $GITHUB_REF_NAME" \
+              --notes "$notes" "${prerelease[@]}"
+          fi

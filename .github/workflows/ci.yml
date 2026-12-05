@@ -1,0 +1,75 @@
+name: "CI"
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: Check Formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install clang-format
+        # Keep this in sync with the version used by contributors: the project
+        # config uses `Language: C`, which older clang-format releases reject.
+        run: python -m pip install --disable-pip-version-check clang-format==23.1.5
+
+      - name: Check Formatting
+        run: ./format.sh --check
+
+  build:
+    name: Build and Package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config gettext xxd rpm \
+            libusb-dev libgtk-3-dev libconfig-dev
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Package
+        run: cmake --build build --target package
+
+      - name: Validate Translations
+        run: find src -name '*.po' -print0 | xargs -0 -r -n1 msgfmt --check -o /dev/null
+
+      - name: Validate Shell Scripts
+        run: for f in *.sh; do sh -n "$f"; done
+
+      - name: Upload Packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: |
+            package/*.deb
+            package/*.rpm
+          if-no-files-found: error
