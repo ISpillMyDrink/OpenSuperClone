@@ -10761,6 +10761,19 @@ int read_chunk_ccc(long long position, int size)
   return ret;
 }
 
+static void restore_output_buffer_ccc(int sector_size_bak, long long main_buffer_size_bak, void *temp_buffer)
+{
+  if (temp_buffer == NULL)
+  {
+    return;
+  }
+
+  sector_size_ccc = sector_size_bak;
+  ccc_main_buffer_size_ccc = main_buffer_size_bak;
+  memcpy(ccc_buffer_ccc, temp_buffer, main_buffer_size_bak);
+  free(temp_buffer);
+}
+
 int write_chunk_ccc(long long position, int size)
 {
   if (debug_ccc & DEBUG12)
@@ -10786,7 +10799,7 @@ int write_chunk_ccc(long long position, int size)
       message_error_ccc(tempmessage_ccc);
       print_gui_error_message_ccc(error_message_ccc, _("Error!"), 1);
       clear_error_message_ccc();
-      return OUTPUT_DEVICE_ERROR_RETURN_CODE;
+      goto fail;
     }
     temp_buffer = malloc(main_buffer_size_bak);
     if (!temp_buffer)
@@ -10797,11 +10810,15 @@ int write_chunk_ccc(long long position, int size)
       message_error_ccc(tempmessage_ccc);
       print_gui_error_message_ccc(error_message_ccc, _("Error!"), 1);
       clear_error_message_ccc();
-      return OUTPUT_DEVICE_ERROR_RETURN_CODE;
+      goto fail;
     }
     memcpy(temp_buffer, ccc_buffer_ccc, main_buffer_size_bak);
     sector_size_ccc = sector_size_ccc + output_sector_size_adjustment_ccc;
     ccc_main_buffer_size_ccc = (unsigned long long)size * sector_size_ccc;
+    if (set_main_buffer_ccc() != 0)
+    {
+      goto fail;
+    }
     memset(ccc_buffer_ccc, 0, ccc_main_buffer_size_ccc);
     int copy_size = sector_size_bak;
     if (sector_size_ccc < sector_size_bak)
@@ -10828,7 +10845,7 @@ int write_chunk_ccc(long long position, int size)
       message_error_ccc(tempmessage_ccc);
       print_gui_error_message_ccc(error_message_ccc, _("Error!"), 1);
       clear_error_message_ccc();
-      return OUTPUT_DEVICE_ERROR_RETURN_CODE;
+      goto fail;
     }
     else if (sense_key_ccc > 1)
     {
@@ -10838,7 +10855,7 @@ int write_chunk_ccc(long long position, int size)
       message_error_ccc(tempmessage_ccc);
       print_gui_error_message_ccc(error_message_ccc, _("Error!"), 1);
       clear_error_message_ccc();
-      return OUTPUT_DEVICE_ERROR_RETURN_CODE;
+      goto fail;
     }
     else if (io_host_status_ccc)
     {
@@ -10848,7 +10865,7 @@ int write_chunk_ccc(long long position, int size)
       message_error_ccc(tempmessage_ccc);
       print_gui_error_message_ccc(error_message_ccc, _("Error!"), 1);
       clear_error_message_ccc();
-      return OUTPUT_DEVICE_ERROR_RETURN_CODE;
+      goto fail;
     }
     long long end_time = get_elapsed_usec_ccc();
     long long elapsed_time = end_time - start_time;
@@ -10860,7 +10877,7 @@ int write_chunk_ccc(long long position, int size)
       message_error_ccc(tempmessage_ccc);
       print_gui_error_message_ccc(error_message_ccc, _("Error!"), 1);
       clear_error_message_ccc();
-      return OUTPUT_DEVICE_ERROR_RETURN_CODE;
+      goto fail;
     }
   }
   else
@@ -10874,7 +10891,7 @@ int write_chunk_ccc(long long position, int size)
       message_error_ccc(tempmessage_ccc);
       print_gui_error_message_ccc(error_message_ccc, _("Error!"), 1);
       clear_error_message_ccc();
-      return OUTPUT_DEVICE_ERROR_RETURN_CODE;
+      goto fail;
     }
     ret = write(disk2_fd_ccc, ccc_buffer_ccc, (size_t)size * sector_size_ccc);
     if (ret == -1)
@@ -10885,7 +10902,7 @@ int write_chunk_ccc(long long position, int size)
       message_error_ccc(tempmessage_ccc);
       print_gui_error_message_ccc(error_message_ccc, _("Error!"), 1);
       clear_error_message_ccc();
-      return OUTPUT_DEVICE_ERROR_RETURN_CODE;
+      goto fail;
     }
     else if (ret != size * sector_size_ccc)
     {
@@ -10895,19 +10912,14 @@ int write_chunk_ccc(long long position, int size)
       message_error_ccc(tempmessage_ccc);
       print_gui_error_message_ccc(error_message_ccc, _("Error!"), 1);
       clear_error_message_ccc();
-      return OUTPUT_DEVICE_ERROR_RETURN_CODE;
+      goto fail;
     }
   }
   memcpy(&display_buffer_ccc, ccc_buffer_ccc, DISPLAY_BUFFER_SIZE);
 
-  if (output_sector_size_adjustment_ccc != 0)
-  {
-    sector_size_ccc = sector_size_bak;
-    ccc_main_buffer_size_ccc = main_buffer_size_bak;
-    memcpy(ccc_buffer_ccc, temp_buffer,
-           main_buffer_size_bak); // this is needed if there are possible operations after the write
-    free(temp_buffer);
-  }
+  // Restore the caller's buffer before the driver-mode bookkeeping below.
+  restore_output_buffer_ccc(sector_size_bak, main_buffer_size_bak, temp_buffer);
+  temp_buffer = NULL;
 
   if (driver_mode_ccc)
   {
@@ -10928,6 +10940,10 @@ int write_chunk_ccc(long long position, int size)
   }
 
   return 0;
+
+fail:
+  restore_output_buffer_ccc(sector_size_bak, main_buffer_size_bak, temp_buffer);
+  return OUTPUT_DEVICE_ERROR_RETURN_CODE;
 }
 
 int process_rebuild_assist_chunk_ccc(int status_type, int new_status_type, int retstat, int rsize, int skip_info)
