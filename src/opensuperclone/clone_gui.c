@@ -446,6 +446,7 @@ GtkWidget *driver_minimum_cluster_size_spinbutton_ccc = NULL;
 GtkWidget *enable_extended_analyze_checkbutton_ccc = NULL;
 GtkWidget *primary_relay_settings_label_ccc = NULL;
 GtkWidget *primary_relay_settings_info_label_ccc = NULL;
+static GtkWidget *primary_relay_settings_dialog_ccc = NULL;
 GtkWidget *label_current_primary_relay_board_ccc = NULL;
 GtkWidget *data_current_relay_board_a_ccc = NULL;
 GtkWidget *asclepius_relay_source_label_ccc = NULL;
@@ -4851,6 +4852,11 @@ static int asclepius_preset_index_ccc(const unsigned int *presets, size_t count,
 // window reads as one relay board at a time rather than two bolted together.
 void update_primary_relay_board_type_visibility_ccc(void)
 {
+  if (primary_relay_settings_dialog_ccc == NULL)
+  {
+    return;
+  }
+
   bool asclepius = primary_relay_board_type_ccc == PRIMARY_RELAY_BOARD_ASCLEPIUS;
 
   for (int i = 0; i < (int)(sizeof(primary_relay_generic_frames_ccc) / sizeof(primary_relay_generic_frames_ccc[0])); i++)
@@ -4881,7 +4887,7 @@ static void update_primary_relay_connection_summary_ccc(void)
 {
   char summary[512];
 
-  if (data_current_relay_board_a_ccc == NULL)
+  if (primary_relay_settings_dialog_ccc == NULL || data_current_relay_board_a_ccc == NULL)
   {
     return;
   }
@@ -4945,6 +4951,7 @@ void open_primary_relay_dialog_ccc(void)
   }
   gtk_builder_connect_signals(builder, NULL);
   GtkWidget *dialog = GTK_WIDGET(gtk_builder_get_object(builder, "primary_relay_settings_dialog"));
+  primary_relay_settings_dialog_ccc = dialog;
   primary_relay_settings_label_ccc = GTK_WIDGET(gtk_builder_get_object(builder, "primary_relay_settings_label"));
   primary_relay_settings_info_label_ccc = GTK_WIDGET(gtk_builder_get_object(builder, "primary_relay_settings_info_label"));
   label_current_primary_relay_board_ccc = GTK_WIDGET(gtk_builder_get_object(builder, "label_current_primary_relay_board"));
@@ -5206,6 +5213,7 @@ void open_primary_relay_dialog_ccc(void)
     update_primary_relay_settings_ccc();
   }
   gtk_widget_destroy(dialog);
+  primary_relay_settings_dialog_ccc = NULL;
   update_display_ccc(0);
 }
 
@@ -6199,6 +6207,11 @@ void update_timer_button_settings_ccc(void)
 
 void update_primary_relay_button_settings_ccc(void)
 {
+  if (primary_relay_settings_dialog_ccc == NULL || activate_primary_relay1_checkbutton_ccc == NULL)
+  {
+    return;
+  }
+
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(activate_primary_relay1_checkbutton_ccc), primary_relay_settings_ccc.activate_primary_relay1);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(activate_primary_relay2_checkbutton_ccc), primary_relay_settings_ccc.activate_primary_relay2);
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(activate_primary_relay3_checkbutton_ccc), primary_relay_settings_ccc.activate_primary_relay3);
@@ -6763,7 +6776,10 @@ void clear_usbr1_ccc(void)
   usbr1_chosen_ccc = 0;
   primary_relay_settings_ccc.primary_relay_name[0] = '\0';
   primary_relay_name_ccc[0] = '\0';
-  gtk_label_set_text(GTK_LABEL(data_current_relay_board_a_ccc), "");
+  if (primary_relay_settings_dialog_ccc != NULL && data_current_relay_board_a_ccc != NULL)
+  {
+    gtk_label_set_text(GTK_LABEL(data_current_relay_board_a_ccc), "");
+  }
   // Dropping the selected relay changes whether the controls have a reachable
   // board, so the dialog's Activate/Deactivate sensitivity has to follow.
   update_primary_relay_board_type_visibility_ccc();
