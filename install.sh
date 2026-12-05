@@ -20,6 +20,9 @@ for arg in "$@"; do
         CMAKE_BUILD_TYPE=Debug
         CMAKE_INSTALL_PREFIX=./Debug
     fi
+    if [ "$arg" = "asclepius" ]; then
+        CMAKE_OPTIONS="$CMAKE_OPTIONS -DASCLEPIUS=ON"
+    fi
 done
 
 [ ! -d build ] && mkdir build
