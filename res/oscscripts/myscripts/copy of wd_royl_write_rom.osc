@@ -242,9 +242,10 @@ subroutine identify_device
   echo "Model: " $model
   echo "Serial: " $serial
 
-  # set the backup file name
+  # set the backup file name; model and serial are drive-controlled and are
+  # shown above but never used as a path component
   gettime
-  sets $backup_filename = "rom_dump_" $model "_" $serial "_" $date ".bin"
+  sets $backup_filename = "rom_dump_" $date ".bin"
 endsubroutine
 
 

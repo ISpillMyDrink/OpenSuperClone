@@ -22,10 +22,8 @@ if $help = 1
   echo 'This patch is based on data from the following forum thread:'
   echo '  WD - Fixing the "Slow Issue" manually :'
   echo '  http://www.hddoracle.com/viewtopic.php?f=86&t=848'
-  echo 'This will dump the sectors to the file "<serial>_mod32orig.bin".'
-  echo 'And it will create the file "<serial>_mod32patched.bin".'
-  echo 'It will also create a folder using the model and serial as the folder name,'
-  echo ' and create a backup dump file with the date and time as part of the name.'
+  echo 'This writes the original and patched module to the "wd_royl_backup" folder.'
+  echo 'Filenames include the date and time.'
   echo 'It will create a backup dump every time a read or write is attempted.'
   echo 'The drive must be power cycled for the changes to take effect.'
   echo 'You have three options:'
@@ -167,8 +165,9 @@ subroutine read_module
   echo "Model: " $model
   echo "Serial: " $serial
 
-  # create a directory named with model and serial
-  sets $directory = $model "__" $serial
+  # Use a fixed, filesystem-safe directory. Model and serial are controlled
+  # by the drive and must not be passed to the shell or used as path components.
+  sets $directory = "wd_royl_backup"
   sets $command = 'mkdir -p "' $directory '"'
   callcommand $command
 
@@ -177,9 +176,9 @@ subroutine read_module
   sets $backup_filename = $directory "/" $date "__" $basefilename
   sets $backup_patchname = $directory "/" $date "__" $basepatchname
 
-  # set filenames to start with serial
-  sets $filename = $serial "_" $basefilename
-  sets $patchname = $serial "_" $basepatchname
+  # Use the timestamp instead of the drive serial in filenames.
+  sets $filename = $date "_" $basefilename
+  sets $patchname = $date "_" $basepatchname
 
   echo "Reading the module"
 

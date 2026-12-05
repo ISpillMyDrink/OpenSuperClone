@@ -186,8 +186,9 @@ subroutine identify_device
   echo "Model: " $model
   echo "Serial: " $serial
 
-  # create a directory named with model and serial
-  sets $directory = $model "__" $serial
+  # Use a fixed, filesystem-safe directory. Model and serial are controlled
+  # by the drive and must not be passed to the shell or used as path components.
+  sets $directory = "wd_royl_backup"
   sets $wdcommand = 'mkdir -p "' $directory '"'
   callcommand $wdcommand
 

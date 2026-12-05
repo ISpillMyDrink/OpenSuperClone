@@ -14,8 +14,8 @@ if $help = 1
   echo 'Western Digital ROYL write module from file using vendor specific commands.'
   echo 'Note that some USB drives do not support these vendor specific commands.'
   echo 'WARNING! THIS SCRIPT COULD BE DANGEROUS IF YOU DO NOT KNOW WHAT YOU ARE DOING!'
-  echo 'It will create a folder using the model and serial as the folder name,'
-  echo ' and create a backup dump file with the date and time as part of the name.'
+  echo 'It writes backups to the "wd_royl_backup" folder.'
+  echo 'Filenames include the date and time.'
   echo 'It will create a backup dump every time a read or write is attempted.'
   echo 'The checksum will be recalculated if it not correct.'
   echo 'This requires the number variable "mod" to be set in DECIMAL.'
@@ -194,8 +194,9 @@ subroutine read_module
   echo "Model: " $model
   echo "Serial: " $serial
 
-  # create a directory named with model and serial
-  sets $directory = $model "__" $serial
+  # Use a fixed, filesystem-safe directory. Model and serial are controlled
+  # by the drive and must not be passed to the shell or used as path components.
+  sets $directory = "wd_royl_backup"
   sets $command = 'mkdir -p "' $directory '"'
   callcommand $command
 
