@@ -218,6 +218,8 @@ char called_name_ccc[PATH_MAX] = "";
 char full_exec_path_ccc[PATH_MAX * 2] = "";
 bool found_exec_ccc = false;
 
+static volatile sig_atomic_t cleanup_from_signal_ccc = 0;
+
 // Function to handle ctrl-c
 void signal_callback_handler_ccc(int signum)
 {
@@ -227,6 +229,7 @@ void signal_callback_handler_ccc(int signum)
     message_exit_ccc(tempmessage_ccc);
     forced_exit_ccc = true;
     exitcode_ccc = GENERAL_ERROR_EXIT_CODE;
+    cleanup_from_signal_ccc = 1;
     cleanup_ccc();
     exit(GENERAL_ERROR_EXIT_CODE);
   }
@@ -886,7 +889,13 @@ void cleanup_ccc(void)
   dissconnect_usbr1_ccc();
   dissconnect_usbd1_ccc();
 
-  asclepius_disconnect();
+  // Joining the Asclepius poller and taking its mutex are not safe from a
+  // signal handler. The process is about to exit, so let the OS release the
+  // port instead of risking a self-join deadlock here.
+  if (!cleanup_from_signal_ccc)
+  {
+    asclepius_disconnect();
+  }
 
   free(ccc_buffer_ccc);
   free(ccc_scratchpad_ccc);
