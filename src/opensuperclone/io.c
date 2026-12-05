@@ -9595,7 +9595,7 @@ int wait_not_busy_or_drq_ccc(unsigned long long time, int check)
       // }
       if (use_fpdma_ccc && wait_for_ds_bit_ccc && !performing_reset_ccc)
       {
-        // ncq = io_singlebyte_ccc & 1;
+        ncq = io_singlebyte_ccc & 1;
         // if (ncq)
         // {
         //   ncqcount++;
@@ -9717,7 +9717,7 @@ int wait_drdy_not_busy_or_drq_ccc(unsigned long long time, int check)
       // }
       if (use_fpdma_ccc && wait_for_ds_bit_ccc && !performing_reset_ccc)
       {
-        // ncq = io_singlebyte_ccc & 1;
+        ncq = io_singlebyte_ccc & 1;
         // if (ncq)
         // {
         //   ncqcount++;
