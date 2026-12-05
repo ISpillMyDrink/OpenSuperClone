@@ -5097,7 +5097,10 @@ int do_fill_ccc(int status, long long mask)
       // total_filled_ccc = 0;
       total_filled_ccc = current_position_ccc;
       ccc_main_buffer_size_ccc = (unsigned long long)original_cluster_size_ccc * sector_size_ccc;
-      set_main_buffer_ccc();
+      if (set_main_buffer_ccc() != 0)
+      {
+        return OUTPUT_DEVICE_ERROR_RETURN_CODE;
+      }
       memset(ccc_buffer_ccc, 0, ccc_main_buffer_size_ccc);
       long long destination_sectors = destination_size / sector_size_ccc;
       fill_size_ccc = destination_sectors;
@@ -10558,7 +10561,10 @@ int read_chunk_ccc(long long position, int size)
   }
 
   ccc_main_buffer_size_ccc = (unsigned long long)size * sector_size_ccc;
-  set_main_buffer_ccc();
+  if (set_main_buffer_ccc() != 0)
+  {
+    return INPUT_DEVICE_ERROR_RETURN_CODE;
+  }
   memset(ccc_buffer_ccc, 0, ccc_main_buffer_size_ccc);
   skip_time_triggered_ccc = false;
   usb_read_residue_ccc = 0;
@@ -15441,6 +15447,34 @@ void update_clone_settings_ccc(void)
 {
   fprintf(stdout, "updating clone settings\n");
 
+  // Settings can come from a template/project file, not only the spin
+  // buttons. Clamp values that would divide by zero or request an allocation
+  // larger than the clone buffer before they reach the clone engine.
+  if (clone_settings_ccc.block_size < 1)
+  {
+    clone_settings_ccc.block_size = 1;
+  }
+  if (clone_settings_ccc.block_size > MAX_BLOCKSIZE)
+  {
+    clone_settings_ccc.block_size = MAX_BLOCKSIZE;
+  }
+  if (clone_settings_ccc.cluster_size < clone_settings_ccc.block_size)
+  {
+    clone_settings_ccc.cluster_size = clone_settings_ccc.block_size;
+  }
+  if (clone_settings_ccc.cluster_size > MAX_BUFFER_SIZE)
+  {
+    clone_settings_ccc.cluster_size = MAX_BUFFER_SIZE;
+  }
+  if (clone_settings_ccc.input_offset < 0)
+  {
+    clone_settings_ccc.input_offset = 0;
+  }
+  if (clone_settings_ccc.read_size < -1)
+  {
+    clone_settings_ccc.read_size = -1;
+  }
+
   no_phase1_ccc = clone_settings_ccc.no_phase1;
   no_phase2_ccc = clone_settings_ccc.no_phase2;
   no_phase3_ccc = clone_settings_ccc.no_phase3;
@@ -15530,6 +15564,16 @@ void load_advanced_settings_ccc(void)
 void update_advanced_settings_ccc(void)
 {
   fprintf(stdout, "updating advanced settings\n");
+
+  // The spin button restricts this to +/-128, but a settings file does not.
+  if (advanced_settings_ccc.output_sector_adjustment < -128)
+  {
+    advanced_settings_ccc.output_sector_adjustment = -128;
+  }
+  if (advanced_settings_ccc.output_sector_adjustment > 128)
+  {
+    advanced_settings_ccc.output_sector_adjustment = 128;
+  }
 
   force_mounted_ccc = advanced_settings_ccc.force_mounted;
   force_danger_ccc = advanced_settings_ccc.force_dangerous;
