@@ -1191,7 +1191,7 @@ int wd_royl_patch_module_32_ccc(uint8_t *data, size_t size)
     return -1;
   }
   table_offset = wd_royl_get_module_table_offset_ccc(data);
-  if (table_offset == 0 || (size_t)table_offset >= size)
+  if (table_offset < 0x32 || (size_t)table_offset >= size)
   {
     wd_royl_set_error_ccc("Module 32 has an invalid table offset 0x%04x.\n", table_offset);
     return -1;

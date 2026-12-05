@@ -243,6 +243,14 @@ subroutine read_module
   seti $table_offset = scratchpad 0x30 w
   echo "Table offset = 0x" $table_offset
   decimal
+  if $table_offset < 0x32
+    echo "ERROR! Table offset is inside the module header/record area; the module was not patched."
+    previousscript
+  endif
+  if $table_offset >= $scratchpad_size
+    echo "ERROR! Table offset is outside the module; the module was not patched."
+    previousscript
+  endif
   sets $header = scratchpad 0 4
   sets $header_check = "ROYL"
   if $header != $header_check
