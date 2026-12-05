@@ -8421,6 +8421,40 @@ void write_config_file_with_name_ccc(char *filename)
   fclose(config_file);
 }
 
+// Drive model strings are not filesystem safe: they can contain path
+// separators or control bytes, and a malicious USB bridge controls the value.
+// Keep the template lookup inside the template directory by replacing anything
+// that can change the path with an underscore.
+static void sanitize_template_filename_ccc(const char *input, char *output, size_t output_size)
+{
+  size_t out = 0;
+
+  if (output == NULL || output_size == 0)
+  {
+    return;
+  }
+
+  if (input != NULL)
+  {
+    for (; *input != '\0' && out + 1 < output_size; input++)
+    {
+      unsigned char c = (unsigned char)*input;
+
+      if (c == '/' || c == '\\' || c < 0x20 || c == 0x7f)
+      {
+        c = '_';
+      }
+      output[out++] = (char)c;
+    }
+  }
+
+  output[out] = '\0';
+  if (out == 0)
+  {
+    snprintf(output, output_size, "unknown");
+  }
+}
+
 void write_config_file_ccc(void)
 {
   GtkWidget *dialog;
@@ -8429,8 +8463,10 @@ void write_config_file_ccc(void)
 
   gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(dialog), template_directory);
 
+  char safe_model[256];
   char defaultfilename[1024];
-  snprintf(defaultfilename, sizeof(defaultfilename), "%s.cfg", current_source_model_ccc);
+  sanitize_template_filename_ccc(current_source_model_ccc, safe_model, sizeof(safe_model));
+  snprintf(defaultfilename, sizeof(defaultfilename), "%s.cfg", safe_model);
   gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dialog), defaultfilename);
 
   gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(dialog), TRUE);
@@ -8451,8 +8487,10 @@ void write_config_file_ccc(void)
 void check_source_against_templates_ccc(void)
 {
   // check against an exact model name first
+  char safe_model[256];
   char filename[1024];
-  snprintf(filename, 1024, "%s%s.cfg", template_directory, current_source_model_ccc);
+  sanitize_template_filename_ccc(current_source_model_ccc, safe_model, sizeof(safe_model));
+  snprintf(filename, 1024, "%s%s.cfg", template_directory, safe_model);
 
   if (access(filename, F_OK) != -1)
   {
