@@ -14709,13 +14709,13 @@ int extract_smart_data_ccc(void)
   uint16_t version;
   memcpy(&version, smart_data, 2);
   snprintf(temp, sizeof(temp), "# %s %d\n", "SMART data structure version", version);
-  strcpy(smart_data_text_ccc, temp);
+  snprintf(smart_data_text_ccc, sizeof(smart_data_text_ccc), "%s", temp);
 
   smart_data_ccc.smart_version = version;
 
   snprintf(temp, sizeof(temp), "# %s    \t%s  \t%s  \t%s  \t%s  \t%s      \t%s", "ID", "Flags", "Current", "Worst", "Threshold", "Raw data",
            "Attribute name");
-  strcat(smart_data_text_ccc, temp);
+  strncat(smart_data_text_ccc, temp, sizeof(smart_data_text_ccc) - strlen(smart_data_text_ccc) - 1);
   uint8_t threshold = 0;
   int offset = 2;
   int count = 0;
@@ -14756,7 +14756,7 @@ int extract_smart_data_ccc(void)
     {
       snprintf(temp, sizeof(temp), "\n# %03d  \t0x%04x   \t%03d  \t%03d  \t%03d  \t0x%014llx    \t%s", id, flags, current, worst, threshold,
                (unsigned long long)raw, name);
-      strcat(smart_data_text_ccc, temp);
+      strncat(smart_data_text_ccc, temp, sizeof(smart_data_text_ccc) - strlen(smart_data_text_ccc) - 1);
 
       // add the smart data to the smart data array
       smart_data_ccc.id[smart_data_ccc.value_count] = id;
