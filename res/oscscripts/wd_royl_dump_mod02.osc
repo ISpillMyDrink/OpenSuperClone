@@ -133,7 +133,7 @@ gosub status_check
 # show how many sectors the module contains
 seti $mod_length_sectors = buffer 0xa
 seti $tempnum = buffer 0xb
-seti $tempnum = $tempnum > 8
+seti $tempnum = $tempnum < 8
 seti $mod_length_sectors = $mod_length_sectors + $tempnum
 echo "module length in sectors= " $mod_length_sectors
 seti $remaining_sectors = $mod_length_sectors - 1
