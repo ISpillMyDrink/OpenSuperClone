@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build and package the OpenSuperClone project for distribution.
 # Usage:
-#   ./package.sh [clean]
+#   ./package.sh [clean] [asclepius]
 
 for arg in "$@"; do
     if [ "$arg" = "clean" ]; then

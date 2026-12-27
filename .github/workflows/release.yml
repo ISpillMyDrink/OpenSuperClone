@@ -65,6 +65,9 @@ jobs:
       - name: Build
         run: ./package.sh
 
+      - name: Build Asclepius Package
+        run: ./package.sh asclepius
+
       - name: Generate Checksums
         run: sha256sum package/*.deb package/*.rpm > package/SHA256SUMS
 
@@ -100,12 +103,14 @@ jobs:
             prerelease=(--prerelease)
             printf -v notes '%s\n' \
               "Pre-release build of OpenSuperClone $GITHUB_REF_NAME, automatically built on Ubuntu 22.04." \
+              "The separate opensuperclone-asclepius package includes the optional Asclepius udev rules." \
               "This release is not intended for end users, but for developers who want to test the latest features." \
               "Please report any bugs you find on the GitHub issue tracker."
           else
             prerelease=()
             printf -v notes '%s\n' \
               "Release build of OpenSuperClone $GITHUB_REF_NAME, automatically built on Ubuntu 22.04." \
+              "The separate opensuperclone-asclepius package includes the optional Asclepius udev rules." \
               "Please report any bugs you find on the GitHub issue tracker."
           fi
 

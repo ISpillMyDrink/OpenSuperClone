@@ -96,8 +96,14 @@ add_custom_target(format-check
 )
 
 # Package compiled binaries with CPack
-set(CPACK_BUNDLE_NAME "${PROJECT_NAME}")
-set(CPACK_PACKAGE_NAME "${PROJECT_NAME}")
+# The optional Asclepius variant gets its own package name so release builds
+# can provide both packages without overwriting each other.
+if(ASCLEPIUS)
+    set(CPACK_PACKAGE_NAME "opensuperclone-asclepius")
+else()
+    set(CPACK_PACKAGE_NAME "${PROJECT_NAME}")
+endif()
+set(CPACK_BUNDLE_NAME "${CPACK_PACKAGE_NAME}")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}")
 set(CPACK_PACKAGE_CONTACT "ISpillMyDrink")
