@@ -1289,7 +1289,7 @@ void get_data_dump_filename_ccc(void)
     char *filename;
     filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
     fprintf(stdout, "%s\n", filename);
-    strcpy(data_dump_filename_ccc, filename);
+    snprintf(data_dump_filename_ccc, sizeof(data_dump_filename_ccc), "%s", filename);
     g_free(filename);
   }
   gtk_widget_destroy(dialog);
@@ -1706,6 +1706,11 @@ static void load_log_file_ccc(char *log_file)
 {
   // g_print ("%s\n", gtk_file_selection_get_filename (GTK_FILE_SELECTION (fs)));
   log_file_ccc = malloc(1024);
+  if (log_file_ccc == NULL)
+  {
+    fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+    return;
+  }
   memset(log_file_ccc, 0, 1024);
   snprintf(log_file_ccc, 1024, "%s", log_file);
   printf("%s\n", log_file_ccc);
@@ -1767,6 +1772,11 @@ static void load_ddrescue_log_file_ccc(char *log_file)
 {
   // g_print ("%s\n", gtk_file_selection_get_filename (GTK_FILE_SELECTION (fs)));
   ddilog_file_ccc = malloc(1024);
+  if (ddilog_file_ccc == NULL)
+  {
+    fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+    return;
+  }
   memset(ddilog_file_ccc, 0, 1024);
   snprintf(ddilog_file_ccc, 1024, "%s", log_file);
   printf("%s\n", ddilog_file_ccc);
@@ -1887,11 +1897,17 @@ void clear_domain_ccc(void)
   else
   {
     initialize_domainfile_memory_ccc();
+    char *new_domain_file = malloc(1024);
+    if (new_domain_file == NULL)
+    {
+      fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+      return;
+    }
     if (domain_file_ccc != NULL)
     {
       free(domain_file_ccc);
     }
-    domain_file_ccc = malloc(1024);
+    domain_file_ccc = new_domain_file;
     memset(domain_file_ccc, 0, 1024);
     do_domain_ccc = false;
   }
@@ -1902,11 +1918,20 @@ void clear_domain_ccc(void)
 static void new_log_file_ccc(char *log_file)
 {
   log_file_ccc = malloc(1024);
+  if (log_file_ccc == NULL)
+  {
+    fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+    return;
+  }
   memset(log_file_ccc, 0, 1024);
   snprintf(log_file_ccc, 1024, "%s", log_file);
   printf("%s\n", log_file_ccc);
 
   clear_domain_ccc();
+  if (domain_file_ccc == NULL)
+  {
+    return;
+  }
   strncpy(domain_file_ccc, log_file_ccc, 1016);
   strcat(domain_file_ccc, ".domain");
   remove(domain_file_ccc);
@@ -2155,8 +2180,16 @@ void choose_source_ccc(void)
       char *filename;
       filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
       fprintf(stdout, "%s\n", filename);
+      char *new_disk_name = malloc(strlen(filename) + 2);
+      if (new_disk_name == NULL)
+      {
+        fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+        g_free(filename);
+        gtk_widget_destroy(dialog);
+        return;
+      }
       free(disk_1_ccc);
-      disk_1_ccc = malloc(strlen(filename) + 2);
+      disk_1_ccc = new_disk_name;
       strcpy(disk_1_ccc, filename);
       g_free(filename);
       current_source_model_ccc[0] = '\0';
@@ -2667,8 +2700,16 @@ void choose_image_ccc(void)
       if (confirmed)
       {
         fprintf(stdout, "%s\n", filename);
+        char *new_disk_name = malloc(strlen(filename) + 2);
+        if (new_disk_name == NULL)
+        {
+          fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+          g_free(filename);
+          gtk_widget_destroy(dialog);
+          return;
+        }
         free(disk_2_ccc);
-        disk_2_ccc = malloc(strlen(filename) + 2);
+        disk_2_ccc = new_disk_name;
         strcpy(disk_2_ccc, filename);
         destination_chosen_ccc = 1;
         destination_size_valid_ccc = 0;
@@ -2730,8 +2771,14 @@ void choose_null_ccc(void)
   else
   {
     fprintf(stdout, "/dev/null\n");
+    char *new_disk_name = malloc(16);
+    if (new_disk_name == NULL)
+    {
+      fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+      return;
+    }
     free(disk_2_ccc);
-    disk_2_ccc = malloc(16);
+    disk_2_ccc = new_disk_name;
     strcpy(disk_2_ccc, "/dev/null");
     strcpy(current_destination_model_ccc, _("NULL (No destination)"));
     strcpy(current_destination_serial_ccc, "");
@@ -4552,10 +4599,10 @@ void open_advanced_settings_dialog_ccc(void)
     advanced_settings_ccc.driver_minimum_cluster_size = gtk_spin_button_get_value(GTK_SPIN_BUTTON(driver_minimum_cluster_size_spinbutton_ccc));
     const gchar *entry_text;
     entry_text = gtk_entry_get_text(GTK_ENTRY(command_to_call_text_ccc));
-    strcpy(advanced_settings_ccc.command_to_call, entry_text);
+    snprintf(advanced_settings_ccc.command_to_call, sizeof(advanced_settings_ccc.command_to_call), "%s", entry_text);
     const gchar *entry_text2;
     entry_text2 = gtk_entry_get_text(GTK_ENTRY(virtual_disk_device_name_text_ccc));
-    strcpy(advanced_settings_ccc.virtual_disk_device_name, entry_text2);
+    snprintf(advanced_settings_ccc.virtual_disk_device_name, sizeof(advanced_settings_ccc.virtual_disk_device_name), "%s", entry_text2);
     update_advanced_settings_ccc();
     logfile_changed_ccc = true;
   }
@@ -4719,7 +4766,7 @@ void open_timer_settings_dialog_ccc(void)
 
     const gchar *entry_text;
     entry_text = gtk_entry_get_text(GTK_ENTRY(power_command_to_call_text_ccc));
-    strcpy(timer_settings_ccc.power_command_to_call, entry_text);
+    snprintf(timer_settings_ccc.power_command_to_call, sizeof(timer_settings_ccc.power_command_to_call), "%s", entry_text);
     update_timer_settings_ccc();
     logfile_changed_ccc = true;
   }
@@ -5262,7 +5309,7 @@ void update_primary_relay_settings_from_buttons_ccc(void)
   }
 
   const gchar *tty_entry_text = gtk_entry_get_text(GTK_ENTRY(asclepius_tty_device_text_ccc));
-  strcpy(primary_relay_settings_ccc.asclepius_tty_device, tty_entry_text);
+  snprintf(primary_relay_settings_ccc.asclepius_tty_device, sizeof(primary_relay_settings_ccc.asclepius_tty_device), "%s", tty_entry_text);
 
   if (asclepius_poll_interval_combobox_ccc)
   {
@@ -5562,13 +5609,13 @@ void update_ports_ccc(void)
   // fprintf (stdout, "%s\n", entry_text);    //debug
   char line[256];
   char rawport[16][256];
-  strncpy(line, entry_text, 255);
+  snprintf(line, sizeof(line), "%s", entry_text);
   strcpy(new_ports_ccc, "libata.force=");
   int first = 1;
   int count = 0;
-  int scanline =
-    sscanf(line, "%s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s", rawport[0], rawport[1], rawport[2], rawport[3], rawport[4], rawport[5],
-           rawport[6], rawport[7], rawport[8], rawport[9], rawport[10], rawport[11], rawport[12], rawport[13], rawport[14], rawport[15]);
+  int scanline = sscanf(line, "%255s %255s %255s %255s %255s %255s %255s %255s %255s %255s %255s %255s %255s %255s %255s %255s", rawport[0],
+                        rawport[1], rawport[2], rawport[3], rawport[4], rawport[5], rawport[6], rawport[7], rawport[8], rawport[9], rawport[10],
+                        rawport[11], rawport[12], rawport[13], rawport[14], rawport[15]);
   while (scanline > 0)
   {
     unsigned int port = strtoull(rawport[count], NULL, 0);
@@ -7009,7 +7056,7 @@ void do_deactivate_primary_relay_ccc(void)
 void do_asclepius_connect_ccc(void)
 {
   const gchar *tty_device = gtk_entry_get_text(GTK_ENTRY(asclepius_tty_device_text_ccc));
-  strcpy(asclepius_tty_device_ccc, tty_device);
+  snprintf(asclepius_tty_device_ccc, sizeof(asclepius_tty_device_ccc), "%s", tty_device);
 
   // Both refreshes below read from primary_relay_settings_ccc, which still
   // holds whatever the dialog was opened with. Without syncing the selection
