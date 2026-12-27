@@ -267,7 +267,7 @@ extern FILE *debug_file_ccc;
 extern char *disk_1_ccc;
 extern char *disk_2_ccc;
 extern char *script_file_ccc;
-extern char current_script_ccc[MAX_LINE_LENGTH];
+extern char current_script_ccc[PATH_MAX];
 extern int print_error_message_ccc;
 extern char exit_message_ccc[EXIT_MESSAGE_SIZE];
 extern char error_message_ccc[ERROR_MESSAGE_SIZE];

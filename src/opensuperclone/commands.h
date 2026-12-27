@@ -29,7 +29,7 @@ extern int while_stack_counter_ccc;
 extern bool setting_buffer_ccc;
 extern bool setting_scratchpad_ccc;
 extern bool setting_usbbuffer_ccc;
-extern char script_list_ccc[MAX_SCRIPT_DEPTH][MAX_LINE_LENGTH];
+extern char script_list_ccc[MAX_SCRIPT_DEPTH][PATH_MAX];
 extern int script_count_ccc;
 
 int echo_ccc(bool perform_check, unsigned int line_number, char *rest_of_line);

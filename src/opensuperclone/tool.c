@@ -813,7 +813,13 @@ int process_arguments_ccc(void)
     char current_argument[MAX_VARIABLE_LENGTH];
     char var_name[MAX_VARIABLE_NAME_LENGTH];
     char variable[MAX_VARIABLE_LENGTH];
-    strcpy(current_argument, argument_ccc[c]);
+    if (strlen(argument_ccc[c]) >= sizeof current_argument)
+    {
+      fprintf(stderr, "Error! Argument is too long.\n");
+      supertool_cleanup_ccc();
+      exit(1);
+    }
+    snprintf(current_argument, sizeof current_argument, "%s", argument_ccc[c]);
     int length = strlen(current_argument);
     int var_num;
     int i;
@@ -833,15 +839,20 @@ int process_arguments_ccc(void)
           var_type = 'i';
         }
 
-        strncpy(var_name, current_argument, n);
-        var_name[n] = '\0';
+        if (n >= (int)sizeof var_name)
+        {
+          fprintf(stderr, "Error! Variable name in argument is too long.\n");
+          supertool_cleanup_ccc();
+          exit(1);
+        }
+        snprintf(var_name, sizeof var_name, "%.*s", n, current_argument);
         if (var_type == 's')
         {
-          strcpy(variable, current_argument + n + 2);
+          snprintf(variable, sizeof variable, "%s", current_argument + n + 2);
         }
         else
         {
-          strcpy(variable, current_argument + n + 1);
+          snprintf(variable, sizeof variable, "%s", current_argument + n + 1);
         }
         // fprintf (stdout, "var_name= %s\n", var_name);
         // fprintf (stdout, "variable= %s\n", variable);
@@ -915,6 +926,42 @@ int process_arguments_ccc(void)
   return (0);
 }
 
+// Grow the script line storage by another allocation block.
+static int grow_script_lines_ccc(unsigned int cols)
+{
+  unsigned int new_rows = script_rows_ccc + 1000;
+  if (new_rows < script_rows_ccc || new_rows > SIZE_MAX / cols)
+  {
+    return (-1);
+  }
+
+  char *new_buffer = realloc(script_line_buffer_ccc, new_rows * cols * sizeof(*script_line_buffer_ccc));
+  if (new_buffer == NULL)
+  {
+    return (-1);
+  }
+  script_line_buffer_ccc = new_buffer;
+
+  char **new_pointers = realloc(script_line_pointer_ccc, new_rows * sizeof(*script_line_pointer_ccc));
+  if (new_pointers == NULL)
+  {
+    // Keep the existing pointer table consistent with the reallocated buffer.
+    for (unsigned int n = 0; n < script_rows_ccc; ++n)
+    {
+      script_line_pointer_ccc[n] = &script_line_buffer_ccc[n * cols];
+    }
+    return (-1);
+  }
+
+  script_line_pointer_ccc = new_pointers;
+  script_rows_ccc = new_rows;
+  for (unsigned int n = 0; n < script_rows_ccc; ++n)
+  {
+    script_line_pointer_ccc[n] = &script_line_buffer_ccc[n * cols];
+  }
+  return (0);
+}
+
 // function to read the script file into memory
 int read_script_file_ccc(char *script_file_ccc)
 {
@@ -924,6 +971,7 @@ int read_script_file_ccc(char *script_file_ccc)
   if (append_script_ccc == 0)
   {
     // assign memory for the script
+    total_script_lines_ccc = 0;
     free(script_line_buffer_ccc);
     free(script_line_pointer_ccc);
     script_rows_ccc = 1000;
@@ -950,19 +998,19 @@ int read_script_file_ccc(char *script_file_ccc)
       if (access(menufile1_ccc, F_OK) != -1)
       {
         script_file_ccc = menufile1_ccc;
-        strcpy(current_script_ccc, script_file_ccc);
+        snprintf(current_script_ccc, sizeof current_script_ccc, "%s", script_file_ccc);
         current_script_directory_ccc = script_directory1_ccc;
       }
       else if (access(menufile2_ccc, F_OK) != -1)
       {
-        script_file_ccc = menufile1_ccc;
-        strcpy(current_script_ccc, script_file_ccc);
+        script_file_ccc = menufile2_ccc;
+        snprintf(current_script_ccc, sizeof current_script_ccc, "%s", script_file_ccc);
         current_script_directory_ccc = script_directory2_ccc;
       }
       else if (access(menufile3_ccc, F_OK) != -1)
       {
-        script_file_ccc = menufile1_ccc;
-        strcpy(current_script_ccc, script_file_ccc);
+        script_file_ccc = menufile3_ccc;
+        snprintf(current_script_ccc, sizeof current_script_ccc, "%s", script_file_ccc);
         current_script_directory_ccc = script_directory3_ccc;
       }
       else
@@ -970,6 +1018,15 @@ int read_script_file_ccc(char *script_file_ccc)
         fprintf(stdout, "Error: No script file specified and hddmenu not found.\n");
         return (1);
       }
+    }
+    else
+    {
+      // Remember which script is running so LOADSCRIPT and PREVIOUSSCRIPT
+      // can return to it. The source and destination may alias when a
+      // loaded script is read again, so copy with memmove.
+      size_t running_name_length = strnlen(script_file_ccc, sizeof(current_script_ccc) - 1);
+      memmove(current_script_ccc, script_file_ccc, running_name_length);
+      current_script_ccc[running_name_length] = '\0';
     }
     i = 0;
   }
@@ -983,7 +1040,7 @@ int read_script_file_ccc(char *script_file_ccc)
     {
       if (full_script_path_ccc[n] == '/')
       {
-        strncpy(script_directory4_ccc, full_script_path_ccc, n + 1);
+        snprintf(script_directory4_ccc, sizeof script_directory4_ccc, "%.*s", n + 1, full_script_path_ccc);
         current_script_directory_ccc = script_directory4_ccc;
         break;
       }
@@ -1001,17 +1058,26 @@ int read_script_file_ccc(char *script_file_ccc)
     {
       if (script_file_ccc[n] == '/')
       {
-        strncpy(script_directory4_ccc, script_file_ccc, n + 1);
+        snprintf(script_directory4_ccc, sizeof script_directory4_ccc, "%.*s", n + 1, script_file_ccc);
         current_script_directory_ccc = script_directory4_ccc;
         break;
       }
     }
-    strcpy(full_script_path_ccc, script_file_ccc);
+    int path_length = snprintf(full_script_path_ccc, sizeof full_script_path_ccc, "%s", script_file_ccc);
+    if (path_length < 0 || (size_t)path_length >= sizeof full_script_path_ccc)
+    {
+      fprintf(stderr, "Error: Script path is too long.\n");
+      return (1);
+    }
   }
   else
   {
-    strcpy(full_script_path_ccc, current_script_directory_ccc);
-    strcat(full_script_path_ccc, script_file_ccc);
+    int path_length = snprintf(full_script_path_ccc, sizeof full_script_path_ccc, "%s%s", current_script_directory_ccc, script_file_ccc);
+    if (path_length < 0 || (size_t)path_length >= sizeof full_script_path_ccc)
+    {
+      fprintf(stderr, "Error: Script path is too long.\n");
+      return (1);
+    }
   }
 
   if (verbose_ccc & DEBUG1)
@@ -1031,8 +1097,17 @@ int read_script_file_ccc(char *script_file_ccc)
 
   // offest the script 2 lines to allow for while statement at top
   // make sure the first 2 lines are empty
-  strcpy(script_line_pointer_ccc[i], "\n");
-  strcpy(script_line_pointer_ccc[i + 1], "\n");
+  while (i + 2 > script_rows_ccc)
+  {
+    if (grow_script_lines_ccc(cols) != 0)
+    {
+      fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+      fclose(readfile);
+      return (3);
+    }
+  }
+  snprintf(script_line_pointer_ccc[i], cols, "%s", "\n");
+  snprintf(script_line_pointer_ccc[i + 1], cols, "%s", "\n");
   i += 2;
   while (fgets(line, sizeof line, readfile))
   {
@@ -1064,34 +1139,17 @@ int read_script_file_ccc(char *script_file_ccc)
       exit(1);
     }
 
-    strcpy(script_line_pointer_ccc[i], line);
-
-    i++;
-
-    // if used up allocated memory then increase it
-    if (i >= script_rows_ccc)
+    while (i >= script_rows_ccc)
     {
-      script_rows_ccc += 1000;
-      unsigned int i;
-      script_line_buffer_ccc = realloc(script_line_buffer_ccc, script_rows_ccc * cols * sizeof(*script_line_buffer_ccc));
-      if (script_line_buffer_ccc == NULL)
+      if (grow_script_lines_ccc(cols) != 0)
       {
         fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+        fclose(readfile);
         return (3);
-      }
-
-      script_line_pointer_ccc = realloc(script_line_pointer_ccc, script_rows_ccc * sizeof(*script_line_pointer_ccc));
-      if (script_line_pointer_ccc == NULL)
-      {
-        fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
-        return (3);
-      }
-
-      for (i = 0; i < script_rows_ccc; ++i)
-      {
-        script_line_pointer_ccc[i] = &script_line_buffer_ccc[i * cols];
       }
     }
+    snprintf(script_line_pointer_ccc[i], cols, "%s", line);
+    i++;
   }
   total_script_lines_ccc = i;
 
@@ -1584,15 +1642,22 @@ int check_arguments_ccc(char *var_name)
       }
       char current_argument[MAX_VARIABLE_LENGTH];
       char name[MAX_VARIABLE_NAME_LENGTH];
-      strcpy(current_argument, argument_ccc[c]);
+      if (strlen(argument_ccc[c]) >= sizeof current_argument)
+      {
+        continue;
+      }
+      snprintf(current_argument, sizeof current_argument, "%s", argument_ccc[c]);
       int length = strlen(current_argument);
       int i;
       for (i = 0; i < length; i++)
       {
         if (current_argument[i] == '=')
         {
-          strncpy(name, current_argument, i);
-          name[i] = '\0';
+          if (i >= (int)sizeof name)
+          {
+            break;
+          }
+          snprintf(name, sizeof name, "%.*s", i, current_argument);
           // fprintf (stdout, "var_name= %s\n", var_name);
           if (strcmp(var_name, name) == 0)
           {
@@ -1785,6 +1850,10 @@ char *get_full_line_ccc(unsigned int line_number)
 {
   // char full_line[MAX_LINE_LENGTH] = "";
   full_line[0] = '\0';
+  if (script_line_pointer_ccc == NULL || line_number >= total_script_lines_ccc)
+  {
+    return (NULL);
+  }
   sscanf(script_line_pointer_ccc[line_number], "%[^\n]", full_line);
   char *return_data = full_line;
   return (return_data);
@@ -1796,6 +1865,10 @@ char *get_rest_of_line(unsigned int line_number)
   char command[MAX_COMMAND_LENGTH] = "";
   // char rest_of_line[MAX_LINE_LENGTH] = "";
   rest_of_line[0] = '\0';
+  if (script_line_pointer_ccc == NULL || line_number >= total_script_lines_ccc)
+  {
+    return (NULL);
+  }
   sscanf(script_line_pointer_ccc[line_number], "%s %[^\n]", command, rest_of_line);
   char *return_data = rest_of_line;
   return (return_data);
@@ -2074,7 +2147,7 @@ long long math_ccc(char *raw_value)
     if (part1[0] == '$')
     {
       char var_name[MAX_VARIABLE_NAME_LENGTH];
-      sscanf(part1 + 1, "%s", var_name);
+      sscanf(part1 + 1, "%63s", var_name);
       return_value_ccc = check_variable_ccc(var_name);
       if (return_value_ccc < 1)
       {
@@ -2114,7 +2187,7 @@ long long math_ccc(char *raw_value)
     if (part1[0] == '$')
     {
       char var_name[MAX_VARIABLE_NAME_LENGTH];
-      sscanf(part1 + 1, "%s", var_name);
+      sscanf(part1 + 1, "%63s", var_name);
       return_value_ccc = check_variable_ccc(var_name);
       if (return_value_ccc < 1)
       {
@@ -2132,13 +2205,13 @@ long long math_ccc(char *raw_value)
       {
         int var_num = find_string_variable_ccc(var_name);
         char temp_var[MAX_LINE_LENGTH];
-        strcpy(temp_var, string_variable_pointer_ccc[var_num]);
+        snprintf(temp_var, sizeof(temp_var), "%s", string_variable_pointer_ccc[var_num]);
         // fprintf (stdout, "temp_var=%s\n", temp_var);
-        int string_count = 0;
+        long long string_count = 0;
         if (part2[0] == '$')
         {
           char var_name[MAX_VARIABLE_NAME_LENGTH];
-          sscanf(part2 + 1, "%s", var_name);
+          sscanf(part2 + 1, "%63s", var_name);
           return_value_ccc = check_variable_ccc(var_name);
           if (return_value_ccc < 1)
           {
@@ -2169,7 +2242,7 @@ long long math_ccc(char *raw_value)
           }
         }
 
-        if (string_count > MAX_LINE_LENGTH / 2)
+        if (string_count < 0 || string_count > MAX_LINE_LENGTH / 2)
         {
           fprintf(stderr, "\nError: string count \'%s\' too high (max=%d)\n", part2, MAX_LINE_LENGTH / 2);
           error_level_ccc = 1;
@@ -2177,10 +2250,12 @@ long long math_ccc(char *raw_value)
         }
 
         char string_result[MAX_LINE_LENGTH];
+        string_result[0] = '\0';
         int i;
         for (i = 0; i < string_count + 1; i++)
         {
           char leftover[MAX_LINE_LENGTH];
+          leftover[0] = '\0';
           int scanline = sscanf(temp_var, "%s %[^\n]", string_result, leftover);
           // fprintf (stdout, "string_result=%s scanline=%d\n", string_result, scanline);
           if (scanline < 2 && i + 1 == string_count)
@@ -2196,7 +2271,14 @@ long long math_ccc(char *raw_value)
             error_level_ccc = 2;
             return (0);
           }
-          strcpy(temp_var, leftover);
+          if (scanline < 2)
+          {
+            temp_var[0] = '\0';
+          }
+          else
+          {
+            snprintf(temp_var, sizeof(temp_var), "%s", leftover);
+          }
         }
 
         if (print_hex_ccc)
@@ -2238,7 +2320,7 @@ long long math_ccc(char *raw_value)
     if (part1[0] == '$')
     {
       char var_name[MAX_VARIABLE_NAME_LENGTH];
-      sscanf(part1 + 1, "%s", var_name);
+      sscanf(part1 + 1, "%63s", var_name);
       return_value_ccc = check_variable_ccc(var_name);
       if (return_value_ccc < 1)
       {
@@ -2272,7 +2354,7 @@ long long math_ccc(char *raw_value)
     if (part3[0] == '$')
     {
       char var_name[MAX_VARIABLE_NAME_LENGTH];
-      sscanf(part3 + 1, "%s", var_name);
+      sscanf(part3 + 1, "%63s", var_name);
       return_value_ccc = check_variable_ccc(var_name);
       if (return_value_ccc < 1)
       {
@@ -2371,7 +2453,7 @@ long long math_ccc(char *raw_value)
 long long get_number_variable_value_ccc(char *raw_variable)
 {
   int length = strlen(raw_variable);
-  char var_name[length];
+  char var_name[length + 1];
   int scanline = sscanf(raw_variable + 1, "%s [^\n]", var_name);
   if (scanline != 1)
   {
@@ -2408,7 +2490,7 @@ long long get_number_variable_value_ccc(char *raw_variable)
 char *get_string_variable_value_ccc(char *raw_variable)
 {
   int length = strlen(raw_variable);
-  char var_name[length];
+  char var_name[length + 1];
   int scanline = sscanf(raw_variable + 1, "%s [^\n]", var_name);
   if (scanline != 1)
   {
@@ -2449,7 +2531,7 @@ int set_number_variable_value_ccc(char *raw_variable, long long value)
     return 0;
   }
   int length = strlen(raw_variable);
-  char var_name[length];
+  char var_name[length + 1];
   char temp_var[32];
   int scanline = sscanf(raw_variable + 1, "%s [^\n]", var_name);
   if (scanline != 1)
@@ -2497,7 +2579,7 @@ int set_string_variable_value_ccc(char *raw_variable, char *value)
     return 0;
   }
   int length = strlen(raw_variable);
-  char var_name[length];
+  char var_name[length + 1];
   int scanline = sscanf(raw_variable + 1, "%s [^\n]", var_name);
   if (scanline != 1)
   {

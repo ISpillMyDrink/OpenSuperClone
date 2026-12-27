@@ -9,6 +9,20 @@
 #include "commands.h"
 #include "asclepius.h"
 
+#include <limits.h>
+
+// Check that a transfer of size bytes starting at offset stays inside limit.
+// Written subtractively so that offset + size cannot wrap around.
+static bool buffer_range_valid_ccc(unsigned long long offset, unsigned long long size, unsigned long long limit)
+{
+  return offset <= limit && size <= limit - offset;
+}
+
+static int parse_unsigned_int_ccc(const char *text, unsigned int *value);
+static int parse_hex_offset_ccc(const char *text, unsigned int *value);
+static int read_setbuffer_line_ccc(bool command_line, unsigned int current_line, const char *prompt, char *line, int line_size,
+                                   const char *error_string, unsigned int line_number);
+
 unsigned int ccc_subroutine_stack_ccc[MAX_SUB_LEVEL];
 unsigned int subroutine_while_stack_ccc[MAX_SUB_LEVEL];
 unsigned int subroutine_endif_stack_ccc[MAX_SUB_LEVEL];
@@ -26,7 +40,7 @@ int while_stack_counter_ccc = 0;
 bool setting_buffer_ccc = false;
 bool setting_scratchpad_ccc = false;
 bool setting_usbbuffer_ccc = false;
-char script_list_ccc[MAX_SCRIPT_DEPTH][MAX_LINE_LENGTH];
+char script_list_ccc[MAX_SCRIPT_DEPTH][PATH_MAX];
 int script_count_ccc = 0;
 
 // function to either check or execute a command
@@ -611,7 +625,7 @@ int echo_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int i;
   int length = strlen(rest_of_line);
-  char var_name[length];
+  char var_name[length + 1];
   bool print = false;
   bool dquote;
   char *error_string = "Error processing ECHO command on line";
@@ -754,9 +768,9 @@ int seti_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 
   if ((strncmp(value, "buffer", 6) == 0) || (strncmp(value, "BUFFER", 6) == 0))
   {
-    char raw_offset[length];
-    char raw_value_type[length];
-    char leftover[length];
+    char raw_offset[length + 1];
+    char raw_value_type[length + 1];
+    char leftover[length + 1];
     int value_type = 1; // byte
     unsigned int offset;
     int scanline = sscanf(value + 6, "%s %s %[^\n]", raw_offset, raw_value_type, leftover);
@@ -800,27 +814,13 @@ int seti_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
       }
     }
 
-    if (raw_offset[0] == '$')
+    if (parse_unsigned_int_ccc(raw_offset, &offset) != 0)
     {
-      offset = get_number_variable_value_ccc(raw_offset);
-      if (return_value_ccc < 0)
-      {
-        fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-        return (-1);
-      }
+      fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
+      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+      return (-1);
     }
-    else
-    {
-      char *endptr;
-      offset = strtoll(raw_offset, &endptr, 0);
-      if (*endptr)
-      {
-        fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
-        fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-        return (-1);
-      }
-    }
-    if (!perform_check && offset + value_type - 1 >= ccc_main_buffer_size_ccc)
+    if (offset > ccc_main_buffer_size_ccc || (unsigned long long)value_type > ccc_main_buffer_size_ccc - offset)
     {
       fprintf(stderr, "\nError: Buffer offset %s higher than current buffer size,\n", value);
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -861,9 +861,9 @@ int seti_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 
   else if ((strncmp(value, "usbbuffer", 9) == 0) || (strncmp(value, "USBBUFFER", 9) == 0))
   {
-    char raw_offset[length];
-    char raw_value_type[length];
-    char leftover[length];
+    char raw_offset[length + 1];
+    char raw_value_type[length + 1];
+    char leftover[length + 1];
     int value_type = 1; // byte
     unsigned int offset;
     int scanline = sscanf(value + 10, "%s %s %[^\n]", raw_offset, raw_value_type, leftover);
@@ -907,27 +907,13 @@ int seti_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
       }
     }
 
-    if (raw_offset[0] == '$')
+    if (parse_unsigned_int_ccc(raw_offset, &offset) != 0)
     {
-      offset = get_number_variable_value_ccc(raw_offset);
-      if (return_value_ccc < 0)
-      {
-        fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-        return (-1);
-      }
+      fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
+      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+      return (-1);
     }
-    else
-    {
-      char *endptr;
-      offset = strtoll(raw_offset, &endptr, 0);
-      if (*endptr)
-      {
-        fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
-        fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-        return (-1);
-      }
-    }
-    if (!perform_check && offset + value_type - 1 >= ccc_main_scratchpad_size_ccc)
+    if (offset > ccc_main_usbbuffer_size_ccc || (unsigned long long)value_type > ccc_main_usbbuffer_size_ccc - offset)
     {
       fprintf(stderr, "\nError: USBbuffer offset %s higher than current usbbuffer size,\n", value);
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -968,9 +954,9 @@ int seti_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 
   else if ((strncmp(value, "scratchpad", 10) == 0) || (strncmp(value, "SCRATCHPAD", 10) == 0))
   {
-    char raw_offset[length];
-    char raw_value_type[length];
-    char leftover[length];
+    char raw_offset[length + 1];
+    char raw_value_type[length + 1];
+    char leftover[length + 1];
     int value_type = 1; // byte
     unsigned int offset;
     int scanline = sscanf(value + 10, "%s %s %[^\n]", raw_offset, raw_value_type, leftover);
@@ -1014,27 +1000,13 @@ int seti_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
       }
     }
 
-    if (raw_offset[0] == '$')
+    if (parse_unsigned_int_ccc(raw_offset, &offset) != 0)
     {
-      offset = get_number_variable_value_ccc(raw_offset);
-      if (return_value_ccc < 0)
-      {
-        fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-        return (-1);
-      }
+      fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
+      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+      return (-1);
     }
-    else
-    {
-      char *endptr;
-      offset = strtoll(raw_offset, &endptr, 0);
-      if (*endptr)
-      {
-        fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
-        fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-        return (-1);
-      }
-    }
-    if (!perform_check && offset + value_type - 1 >= ccc_main_scratchpad_size_ccc)
+    if (offset > ccc_main_scratchpad_size_ccc || (unsigned long long)value_type > ccc_main_scratchpad_size_ccc - offset)
     {
       fprintf(stderr, "\nError: Scratchpad offset %s higher than current scratchpad size,\n", value);
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -1074,8 +1046,8 @@ int seti_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
   }
   else if ((strncmp(value, "sensebuffer", 11) == 0) || (strncmp(value, "SENSEBUFFER", 11) == 0))
   {
-    char raw_offset[length];
-    char leftover[length];
+    char raw_offset[length + 1];
+    char leftover[length + 1];
     unsigned int offset;
     int scanline = sscanf(value + 11, "%s %[^\n]", raw_offset, leftover);
     if (scanline != 1)
@@ -1092,27 +1064,13 @@ int seti_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
       return (-1);
     }
 
-    if (raw_offset[0] == '$')
+    if (parse_unsigned_int_ccc(raw_offset, &offset) != 0)
     {
-      offset = get_number_variable_value_ccc(raw_offset);
-      if (return_value_ccc < 0)
-      {
-        fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-        return (-1);
-      }
+      fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
+      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+      return (-1);
     }
-    else
-    {
-      char *endptr;
-      offset = strtoll(raw_offset, &endptr, 0);
-      if (*endptr)
-      {
-        fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
-        fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-        return (-1);
-      }
-    }
-    if (!perform_check && offset >= sensebuffer_size_ccc)
+    if (offset >= sensebuffer_size_ccc)
     {
       fprintf(stderr, "\nError: Sensebuffer offset %s higher than current sensebuffer size,\n", value);
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -1219,9 +1177,9 @@ int sets_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 
   if ((strncmp(value, "buffer", 6) == 0) || (strncmp(value, "BUFFER", 6) == 0))
   {
-    char raw_offset[length];
-    char raw_size[length];
-    char leftover[length];
+    char raw_offset[length + 1];
+    char raw_size[length + 1];
+    char leftover[length + 1];
     unsigned int offset;
     unsigned int size;
     int scanline = sscanf(value + 6, "%s %s %[^\n]", raw_offset, raw_size, leftover);
@@ -1279,7 +1237,7 @@ int sets_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
         return (-1);
       }
     }
-    if (!perform_check && size + offset > ccc_main_buffer_size_ccc)
+    if (!perform_check && !buffer_range_valid_ccc(offset, size, ccc_main_buffer_size_ccc))
     {
       fprintf(stderr, "ERROR: Attempt to copy past end of buffer,\n");
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -1301,9 +1259,9 @@ int sets_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 
   else if ((strncmp(value, "scratchpad", 6) == 0) || (strncmp(value, "SCRATCHPAD", 6) == 0))
   {
-    char raw_offset[length];
-    char raw_size[length];
-    char leftover[length];
+    char raw_offset[length + 1];
+    char raw_size[length + 1];
+    char leftover[length + 1];
     unsigned int offset;
     unsigned int size;
     int scanline = sscanf(value + 10, "%s %s %[^\n]", raw_offset, raw_size, leftover);
@@ -1361,7 +1319,7 @@ int sets_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
         return (-1);
       }
     }
-    if (!perform_check && size + offset > ccc_main_scratchpad_size_ccc)
+    if (!perform_check && !buffer_range_valid_ccc(offset, size, ccc_main_scratchpad_size_ccc))
     {
       fprintf(stderr, "ERROR: Attempt to copy past end of scratchpad,\n");
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -1512,9 +1470,9 @@ int sets_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 int printbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   unsigned int offset;
   unsigned int size;
   char *error_string = "Error processing PRINTBUFFER command on line";
@@ -1572,7 +1530,7 @@ int printbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_
       return (-1);
     }
   }
-  if (!perform_check && size + offset > ccc_main_buffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(offset, size, ccc_main_buffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to print past end of buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -1608,7 +1566,7 @@ int printbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_
 int setmainbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_offset[length];
+  char raw_offset[length + 1];
   char leftover[MAX_LINE_LENGTH];
   char *endptr;
   unsigned long long offset;
@@ -1620,24 +1578,27 @@ int setmainbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_o
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
+  long long parsed_offset;
   if (raw_offset[0] == '$')
   {
-    offset = get_number_variable_value_ccc(raw_offset);
-    if (return_value_ccc < 0)
+    parsed_offset = get_number_variable_value_ccc(raw_offset);
+    if (return_value_ccc < 0 || parsed_offset < 0)
     {
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
       return (-1);
     }
+    offset = (unsigned long long)parsed_offset;
   }
   else
   {
-    offset = strtoll(raw_offset, &endptr, 0);
-    if (*endptr)
+    parsed_offset = strtoll(raw_offset, &endptr, 0);
+    if (*endptr || parsed_offset < 0)
     {
       fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
       return (-1);
     }
+    offset = (unsigned long long)parsed_offset;
   }
   if (perform_check)
   {
@@ -1659,21 +1620,11 @@ int setmainbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_o
   }
 
   int current_line = line_number + 1;
-  char *full_line;
-  if (command_line_ccc)
-  {
-    fprintf(stdout, "setbuffer> ");
-    char input_text[MAX_LINE_LENGTH];
-    fflush(stdout);
-    fgets(input_text, sizeof input_text, stdin);
-    full_line = input_text;
-  }
-  else
-  {
-    full_line = get_full_line_ccc(current_line);
-  }
   char line[MAX_LINE_LENGTH];
-  strcpy(line, full_line);
+  if (read_setbuffer_line_ccc(command_line_ccc, current_line, "setbuffer> ", line, sizeof line, error_string, line_number) != 0)
+  {
+    return (-1);
+  }
   char raw_byte[MAX_LINE_LENGTH];
   unsigned int byte_count = 0;
   unsigned int byte_offset = 0;
@@ -1692,31 +1643,26 @@ int setmainbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_o
     if (length == 0)
     {
       current_line++;
-      char *full_line;
-      if (command_line_ccc)
+      if (read_setbuffer_line_ccc(command_line_ccc, current_line, "setbuffer> ", line, sizeof line, error_string, line_number) != 0)
       {
-        fprintf(stdout, "setbuffer> ");
-        char input_text[MAX_LINE_LENGTH];
-        fflush(stdout);
-        if (!fgets(input_text, sizeof input_text, stdin))
-          input_text[0] = '\0';
-        full_line = input_text;
+        return (-1);
       }
-      else
-      {
-        full_line = get_full_line_ccc(current_line);
-      }
-      strcpy(line, full_line);
     }
     else if (raw_byte[length - 1] == ':')
     {
-      byte_offset = strtoll(raw_byte, NULL, 16);
-      strcpy(line, leftover);
+      if (parse_hex_offset_ccc(raw_byte, &byte_offset) != 0)
+      {
+        fprintf(stderr, "Error! Offset \'%s\' on line %d was unable to be completely processed.\n", raw_byte, current_line + 1);
+        fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+        return (-1);
+      }
+      snprintf(line, sizeof line, "%s", leftover);
       byte_count = 0;
     }
     else
     {
-      if (!perform_check && byte_count + 1 + byte_offset + offset > ccc_main_buffer_size_ccc)
+      if (!perform_check &&
+          (offset > ccc_main_buffer_size_ccc || (unsigned long long)byte_offset + byte_count + 1 > ccc_main_buffer_size_ccc - offset))
       {
         fprintf(stderr, "Error! End of buffer reached at \'%s\' on line %d.\n", raw_byte, current_line + 1);
         fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -1752,7 +1698,7 @@ int setmainbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_o
       if (!perform_check)
       {
         unsigned char c = value;
-        memcpy(ccc_buffer_ccc + byte_offset + offset + byte_count, &c, 1);
+        memcpy(ccc_buffer_ccc + offset + byte_offset + byte_count, &c, 1);
       }
       strcpy(line, leftover);
       byte_count++;
@@ -1791,8 +1737,8 @@ int endmainbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_o
 int change_main_buffer_size_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_size[length];
-  char leftover[length];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned long long size;
   bool size_is_variable = false;
@@ -1848,9 +1794,9 @@ int change_main_buffer_size_ccc(bool perform_check, unsigned int line_number, ch
 int print_sense_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   unsigned int offset;
   unsigned int size;
   char *error_string = "Error processing PRINTSENSEBUFFER command on line";
@@ -1909,7 +1855,7 @@ int print_sense_buffer_ccc(bool perform_check, unsigned int line_number, char *r
       return (-1);
     }
   }
-  if (size + offset > sensebuffer_size_ccc)
+  if (!buffer_range_valid_ccc(offset, size, sensebuffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to print past end of sensebuffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -1940,11 +1886,11 @@ int print_sense_buffer_ccc(bool perform_check, unsigned int line_number, char *r
 int write_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_file_name[length];
-  char raw_buffer_offset[length];
-  char raw_file_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_file_name[length + 1];
+  char raw_buffer_offset[length + 1];
+  char raw_file_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *file_name;
   unsigned long long buffer_offset;
@@ -2047,7 +1993,7 @@ int write_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of
     }
   }
 
-  if (!perform_check && size + buffer_offset > ccc_main_buffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(buffer_offset, size, ccc_main_buffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -2057,6 +2003,11 @@ int write_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of
   if (!perform_check)
   {
     FILE *createfile = fopen(file_name, "ab");
+    if (createfile == NULL)
+    {
+      fprintf(stderr, "Cannot open %s for writing (%s).\nAborting...\n", file_name, strerror(errno));
+      return (-1);
+    }
     fclose(createfile);
     FILE *writefile = fopen(file_name, "rb+");
     if (writefile == NULL)
@@ -2085,11 +2036,11 @@ int write_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of
 int read_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_file_name[length];
-  char raw_buffer_offset[length];
-  char raw_file_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_file_name[length + 1];
+  char raw_buffer_offset[length + 1];
+  char raw_file_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *file_name;
   unsigned int buffer_offset;
@@ -2192,7 +2143,7 @@ int read_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_
     }
   }
 
-  if (!perform_check && size + buffer_offset > ccc_main_buffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(buffer_offset, size, ccc_main_buffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -2213,7 +2164,7 @@ int read_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_
       return (-1);
     }
     long long file_size = ftello(readfile);
-    if (size + buffer_offset > file_size)
+    if (!buffer_range_valid_ccc(buffer_offset, size, (unsigned long long)file_size))
     {
       fprintf(stderr, "ERROR: Attempt to read past end of file,\n");
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -2242,8 +2193,8 @@ int read_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_
 int set_direction_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_data[length];
-  char leftover[length];
+  char raw_data[length + 1];
+  char leftover[length + 1];
   char *error_string = "Error processing DIRECTION command on line";
   int scanline = sscanf(rest_of_line, "%s %[^\n]", raw_data, leftover);
   if (scanline != 1)
@@ -2314,8 +2265,8 @@ int scsi_6_cmd_ccc(bool perform_check, unsigned int line_number, char *rest_of_l
 {
   int cmd_length = 6;
   int length = strlen(rest_of_line);
-  char raw_b[cmd_length][length];
-  char leftover[length];
+  char raw_b[cmd_length][length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *error_string = "Error processing SCSI6CMD command on line";
 
@@ -2374,8 +2325,8 @@ int scsi_10_cmd_ccc(bool perform_check, unsigned int line_number, char *rest_of_
 {
   int cmd_length = 10;
   int length = strlen(rest_of_line);
-  char raw_b[cmd_length][length];
-  char leftover[length];
+  char raw_b[cmd_length][length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *error_string = "Error processing SCSI10CMD command on line";
 
@@ -2435,8 +2386,8 @@ int scsi_12_cmd_ccc(bool perform_check, unsigned int line_number, char *rest_of_
 {
   int cmd_length = 12;
   int length = strlen(rest_of_line);
-  char raw_b[cmd_length][length];
-  char leftover[length];
+  char raw_b[cmd_length][length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *error_string = "Error processing SCSI12CMD command on line";
 
@@ -2496,8 +2447,8 @@ int scsi_16_cmd_ccc(bool perform_check, unsigned int line_number, char *rest_of_
 {
   int cmd_length = 16;
   int length = strlen(rest_of_line);
-  char raw_b[cmd_length][length];
-  char leftover[length];
+  char raw_b[cmd_length][length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *error_string = "Error processing SCSI16CMD command on line";
 
@@ -2557,8 +2508,8 @@ int scsi_16_cmd_ccc(bool perform_check, unsigned int line_number, char *rest_of_
 int set_protocol_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_data[length];
-  char leftover[length];
+  char raw_data[length + 1];
+  char leftover[length + 1];
   char *error_string = "Error processing PROTOCOL command on line";
   int scanline = sscanf(rest_of_line, "%s %[^\n]", raw_data, leftover);
   if (scanline != 1)
@@ -2693,8 +2644,8 @@ int set_protocol_ccc(bool perform_check, unsigned int line_number, char *rest_of
 int set_tlength_field_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_data[length];
-  char leftover[length];
+  char raw_data[length + 1];
+  char leftover[length + 1];
   char *error_string = "Error processing TLENGTHFIELD command on line";
   int scanline = sscanf(rest_of_line, "%s %[^\n]", raw_data, leftover);
   if (scanline != 1)
@@ -2757,8 +2708,8 @@ int set_tlength_field_ccc(bool perform_check, unsigned int line_number, char *re
 int set_byte_block_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_data[length];
-  char leftover[length];
+  char raw_data[length + 1];
+  char leftover[length + 1];
   char *error_string = "Error processing TRANSFERUNIT command on line";
   int scanline = sscanf(rest_of_line, "%s %[^\n]", raw_data, leftover);
   if (scanline != 1)
@@ -2805,8 +2756,8 @@ int set_byte_block_ccc(bool perform_check, unsigned int line_number, char *rest_
 int set_check_condition_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_data[length];
-  char leftover[length];
+  char raw_data[length + 1];
+  char leftover[length + 1];
   char *error_string = "Error processing CHECKCONDITION command on line";
   int scanline = sscanf(rest_of_line, "%s %[^\n]", raw_data, leftover);
   if (scanline != 1)
@@ -2853,8 +2804,8 @@ int ata_28_cmd_ccc(bool perform_check, unsigned int line_number, char *rest_of_l
 {
   int cmd_length = 7;
   int length = strlen(rest_of_line);
-  char raw_b[cmd_length][length];
-  char leftover[length];
+  char raw_b[cmd_length][length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *error_string = "Error processing ATA28CMD command on line";
 
@@ -2913,8 +2864,8 @@ int ata_48_cmd_ccc(bool perform_check, unsigned int line_number, char *rest_of_l
 {
   int cmd_length = 7;
   int length = strlen(rest_of_line);
-  char raw_b[cmd_length][length];
-  char leftover[length];
+  char raw_b[cmd_length][length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *error_string = "Error processing ATA48CMD command on line";
 
@@ -2990,11 +2941,11 @@ int ata_48_cmd_ccc(bool perform_check, unsigned int line_number, char *rest_of_l
 int write_log_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_file_name[length];
-  char raw_variable_name[length];
-  char leftover[length];
+  char raw_file_name[length + 1];
+  char raw_variable_name[length + 1];
+  char leftover[length + 1];
   char *file_name;
-  char var_name[length];
+  char var_name[length + 1];
   char *error_string = "Error processing WRITELOG command on line";
   int scanline = sscanf(rest_of_line, "%s %s %[^\n]", raw_file_name, raw_variable_name, leftover);
   if (scanline != 2)
@@ -3119,7 +3070,7 @@ int get_time_ccc(bool perform_check, unsigned int line_number, char *rest_of_lin
 int exit_with_code_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_exitcode[length];
+  char raw_exitcode[length + 1];
   char leftover[MAX_LINE_LENGTH];
   unsigned char tempcode;
   char *endptr;
@@ -3162,10 +3113,10 @@ int exit_with_code_ccc(bool perform_check, unsigned int line_number, char *rest_
 int string_to_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   unsigned int length = strlen(rest_of_line);
-  char raw_buffer_offset[length];
-  char raw_variable_name[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_buffer_offset[length + 1];
+  char raw_variable_name[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned int buffer_offset;
   char extracted_var[MAX_LINE_LENGTH];
@@ -3230,7 +3181,7 @@ int string_to_buffer_ccc(bool perform_check, unsigned int line_number, char *res
   if (raw_variable_name[0] == '$')
   {
     char var_name[MAX_VARIABLE_NAME_LENGTH];
-    sscanf(raw_variable_name + 1, "%s", var_name);
+    sscanf(raw_variable_name + 1, "%63s", var_name);
     return_value_ccc = check_variable_ccc(var_name);
     if (return_value_ccc < 1)
     {
@@ -3259,7 +3210,7 @@ int string_to_buffer_ccc(bool perform_check, unsigned int line_number, char *res
     return (-1);
   }
 
-  if (size + buffer_offset > ccc_main_buffer_size_ccc)
+  if (!buffer_range_valid_ccc(buffer_offset, size, ccc_main_buffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to write past end of buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -3461,8 +3412,8 @@ int perform_hard_reset_ccc(bool perform_check, unsigned int line_number, char *r
 int u_sleep_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_time[length];
-  char leftover[length];
+  char raw_time[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned long long time;
   char *error_string = "Error processing SLEEP command on line";
@@ -3505,8 +3456,8 @@ int u_sleep_ccc(bool perform_check, unsigned int line_number, char *rest_of_line
 int busytimeout_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_time[length];
-  char leftover[length];
+  char raw_time[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned long long time;
   char *error_string = "Error processing BUSYTIMEOUT command on line";
@@ -3548,8 +3499,8 @@ int busytimeout_ccc(bool perform_check, unsigned int line_number, char *rest_of_
 int resettimeout_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_time[length];
-  char leftover[length];
+  char raw_time[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned long long time;
   char *error_string = "Error processing RESETTIMEOUT command on line";
@@ -3591,8 +3542,8 @@ int resettimeout_ccc(bool perform_check, unsigned int line_number, char *rest_of
 int softtimeout_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_time[length];
-  char leftover[length];
+  char raw_time[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned long long time;
   char *error_string = "Error processing SOFTTIMEOUT command on line";
@@ -3634,8 +3585,8 @@ int softtimeout_ccc(bool perform_check, unsigned int line_number, char *rest_of_
 int hardtimeout_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_time[length];
-  char leftover[length];
+  char raw_time[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned long long time;
   char *error_string = "Error processing HARDTIMEOUT command on line";
@@ -3677,8 +3628,8 @@ int hardtimeout_ccc(bool perform_check, unsigned int line_number, char *rest_of_
 int generaltimeout_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_time[length];
-  char leftover[length];
+  char raw_time[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned long long time;
   char *error_string = "Error processing GENERALTIMEOUT command on line";
@@ -3720,8 +3671,8 @@ int generaltimeout_ccc(bool perform_check, unsigned int line_number, char *rest_
 int load_script_file_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_data[length];
-  char leftover[length];
+  char raw_data[length + 1];
+  char leftover[length + 1];
   char *error_string = "Error processing LOADSCRIPT command on line";
   int scanline = sscanf(rest_of_line, "%s %[^\n]", raw_data, leftover);
   if (scanline != 1)
@@ -3827,8 +3778,8 @@ int previous_script_file_ccc(bool perform_check, unsigned int line_number, char 
 int include_script_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_data[length];
-  char leftover[length];
+  char raw_data[length + 1];
+  char leftover[length + 1];
   char *error_string = "Error processing INCLUDE command on line";
   int scanline = sscanf(rest_of_line, "%s %[^\n]", raw_data, leftover);
   if (scanline != 1)
@@ -3848,7 +3799,12 @@ int include_script_ccc(bool perform_check, unsigned int line_number, char *rest_
   if (perform_check)
   {
     append_script_ccc = 1;
-    read_script_file_ccc(raw_data);
+    if (read_script_file_ccc(raw_data) != 0)
+    {
+      fprintf(stderr, "\nError: Unable to include script '%s'.\n", raw_data);
+      append_script_ccc = 0;
+      return (-1);
+    }
   }
 
   return (0);
@@ -3857,10 +3813,10 @@ int include_script_ccc(bool perform_check, unsigned int line_number, char *rest_
 int string_to_scratchpad_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   unsigned int length = strlen(rest_of_line);
-  char raw_scratchpad_offset[length];
-  char raw_variable_name[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_scratchpad_offset[length + 1];
+  char raw_variable_name[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned int scratchpad_offset;
   char extracted_var[MAX_LINE_LENGTH];
@@ -3925,7 +3881,7 @@ int string_to_scratchpad_ccc(bool perform_check, unsigned int line_number, char 
   if (raw_variable_name[0] == '$')
   {
     char var_name[MAX_VARIABLE_NAME_LENGTH];
-    sscanf(raw_variable_name + 1, "%s", var_name);
+    sscanf(raw_variable_name + 1, "%63s", var_name);
     return_value_ccc = check_variable_ccc(var_name);
     if (return_value_ccc < 1)
     {
@@ -3954,7 +3910,7 @@ int string_to_scratchpad_ccc(bool perform_check, unsigned int line_number, char 
     return (-1);
   }
 
-  if (size + scratchpad_offset > ccc_main_scratchpad_size_ccc)
+  if (!buffer_range_valid_ccc(scratchpad_offset, size, ccc_main_scratchpad_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to write past end of scratchpad,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -3974,12 +3930,81 @@ int string_to_scratchpad_ccc(bool perform_check, unsigned int line_number, char 
   return (0);
 }
 
+// Parse a non-negative integer that must fit in an unsigned int.
+// Returns 0 on success, or -1 if the value is malformed, negative, or out of range.
+static int parse_unsigned_int_ccc(const char *text, unsigned int *value)
+{
+  if (text[0] == '$')
+  {
+    long long variable_value = get_number_variable_value_ccc((char *)text);
+    if (return_value_ccc < 0 || variable_value < 0 || (unsigned long long)variable_value > UINT_MAX)
+    {
+      return (-1);
+    }
+    *value = (unsigned int)variable_value;
+    return (0);
+  }
+
+  char *endptr;
+  errno = 0;
+  long long parsed = strtoll(text, &endptr, 0);
+  if (endptr == text || *endptr || errno == ERANGE || parsed < 0 || (unsigned long long)parsed > UINT_MAX)
+  {
+    return (-1);
+  }
+  *value = (unsigned int)parsed;
+  return (0);
+}
+
+// Parse a hexadecimal byte offset such as "1a2b:" and reject the value if it
+// does not fit in an unsigned int.
+static int parse_hex_offset_ccc(const char *text, unsigned int *value)
+{
+  char *endptr;
+  errno = 0;
+  long long parsed = strtoll(text, &endptr, 16);
+  if (endptr == text || *endptr != ':' || endptr[1] != '\0' || errno == ERANGE || parsed < 0 || (unsigned long long)parsed > UINT_MAX)
+  {
+    return (-1);
+  }
+  *value = (unsigned int)parsed;
+  return (0);
+}
+
+// Read one line of a SETBUFFER-style block from the script or stdin.
+static int read_setbuffer_line_ccc(bool command_line, unsigned int current_line, const char *prompt, char *line, int line_size,
+                                   const char *error_string, unsigned int line_number)
+{
+  if (command_line)
+  {
+    fprintf(stdout, "%s", prompt);
+    fflush(stdout);
+    if (fgets(line, line_size, stdin) == NULL)
+    {
+      fprintf(stderr, "\nError: Unexpected end of input,\n");
+      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+      return (-1);
+    }
+    return (0);
+  }
+
+  char *full_line = get_full_line_ccc(current_line);
+  if (full_line == NULL)
+  {
+    fprintf(stderr, "\nError: Unexpected end of script,\n");
+    fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+    return (-1);
+  }
+  snprintf(line, line_size, "%s", full_line);
+  return (0);
+}
+
 int wordflip_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   unsigned int offset;
   unsigned int size;
   char *error_string = "Error processing WORDFLIPBUFFER command on line";
@@ -3997,47 +4022,25 @@ int wordflip_buffer_ccc(bool perform_check, unsigned int line_number, char *rest
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
-  if (raw_offset[0] == '$')
+  if (parse_unsigned_int_ccc(raw_offset, &offset) != 0)
   {
-    offset = get_number_variable_value_ccc(raw_offset);
-    if (return_value_ccc < 0)
-    {
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
+    fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
+    fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+    return (-1);
   }
-  else
+  if (parse_unsigned_int_ccc(raw_size, &size) != 0)
   {
-    char *endptr;
-    offset = strtoll(raw_offset, &endptr, 0);
-    if (*endptr)
-    {
-      fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
+    fprintf(stderr, "Error! Size \'%s\' was unable to be completely processed.\n", raw_size);
+    fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+    return (-1);
   }
-  if (raw_size[0] == '$')
+  if (size == 0)
   {
-    size = get_number_variable_value_ccc(raw_size);
-    if (return_value_ccc < 0)
-    {
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
+    fprintf(stderr, "Error! Size must be greater than zero,\n");
+    fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+    return (-1);
   }
-  else
-  {
-    char *endptr;
-    size = strtoll(raw_size, &endptr, 0);
-    if (*endptr)
-    {
-      fprintf(stderr, "Error! Size \'%s\' was unable to be completely processed.\n", raw_size);
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
-  }
-  if (size + offset > ccc_main_buffer_size_ccc)
+  if (offset > ccc_main_buffer_size_ccc || size > ccc_main_buffer_size_ccc - offset)
   {
     fprintf(stderr, "ERROR: Attempt to flip past end of buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -4047,7 +4050,7 @@ int wordflip_buffer_ccc(bool perform_check, unsigned int line_number, char *rest
   if (!perform_check)
   {
     unsigned int i;
-    for (i = 0; i < size - 1; i += 2)
+    for (i = 0; i + 1 < size; i += 2)
     {
       unsigned char a;
       unsigned char b;
@@ -4064,9 +4067,9 @@ int wordflip_buffer_ccc(bool perform_check, unsigned int line_number, char *rest
 int wordflip_scratchpad_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   unsigned int offset;
   unsigned int size;
   char *error_string = "Error processing WORDFLIPSCRATCHPAD command on line";
@@ -4084,47 +4087,25 @@ int wordflip_scratchpad_ccc(bool perform_check, unsigned int line_number, char *
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
-  if (raw_offset[0] == '$')
+  if (parse_unsigned_int_ccc(raw_offset, &offset) != 0)
   {
-    offset = get_number_variable_value_ccc(raw_offset);
-    if (return_value_ccc < 0)
-    {
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
+    fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
+    fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+    return (-1);
   }
-  else
+  if (parse_unsigned_int_ccc(raw_size, &size) != 0)
   {
-    char *endptr;
-    offset = strtoll(raw_offset, &endptr, 0);
-    if (*endptr)
-    {
-      fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
+    fprintf(stderr, "Error! Size \'%s\' was unable to be completely processed.\n", raw_size);
+    fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+    return (-1);
   }
-  if (raw_size[0] == '$')
+  if (size == 0)
   {
-    size = get_number_variable_value_ccc(raw_size);
-    if (return_value_ccc < 0)
-    {
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
+    fprintf(stderr, "Error! Size must be greater than zero,\n");
+    fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+    return (-1);
   }
-  else
-  {
-    char *endptr;
-    size = strtoll(raw_size, &endptr, 0);
-    if (*endptr)
-    {
-      fprintf(stderr, "Error! Size \'%s\' was unable to be completely processed.\n", raw_size);
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
-  }
-  if (size + offset > ccc_main_scratchpad_size_ccc)
+  if (offset > ccc_main_scratchpad_size_ccc || size > ccc_main_scratchpad_size_ccc - offset)
   {
     fprintf(stderr, "ERROR: Attempt to flip past end of scratchpad,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -4134,7 +4115,7 @@ int wordflip_scratchpad_ccc(bool perform_check, unsigned int line_number, char *
   if (!perform_check)
   {
     unsigned int i;
-    for (i = 0; i < size - 1; i += 2)
+    for (i = 0; i + 1 < size; i += 2)
     {
       unsigned char a;
       unsigned char b;
@@ -4152,8 +4133,8 @@ int wordflip_scratchpad_ccc(bool perform_check, unsigned int line_number, char *
 int get_file_size_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_file_name[length];
-  char leftover[length];
+  char raw_file_name[length + 1];
+  char leftover[length + 1];
   char *file_name;
   char *error_string = "Error processing GETFILESIZE command on line";
   int scanline = sscanf(rest_of_line, "%s %[^\n]", raw_file_name, leftover);
@@ -4230,11 +4211,11 @@ int get_file_size_ccc(bool perform_check, unsigned int line_number, char *rest_o
 int write_scratchpad_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_file_name[length];
-  char raw_buffer_offset[length];
-  char raw_file_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_file_name[length + 1];
+  char raw_buffer_offset[length + 1];
+  char raw_file_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *file_name;
   unsigned long long buffer_offset;
@@ -4337,7 +4318,7 @@ int write_scratchpad_ccc(bool perform_check, unsigned int line_number, char *res
     }
   }
 
-  if (!perform_check && size + buffer_offset > ccc_main_scratchpad_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(buffer_offset, size, ccc_main_scratchpad_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of scratchpad,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -4347,6 +4328,11 @@ int write_scratchpad_ccc(bool perform_check, unsigned int line_number, char *res
   if (!perform_check)
   {
     FILE *createfile = fopen(file_name, "ab");
+    if (createfile == NULL)
+    {
+      fprintf(stderr, "Cannot open %s for writing (%s).\nAborting...\n", file_name, strerror(errno));
+      return (-1);
+    }
     fclose(createfile);
     FILE *writefile = fopen(file_name, "rb+");
     if (writefile == NULL)
@@ -4375,11 +4361,11 @@ int write_scratchpad_ccc(bool perform_check, unsigned int line_number, char *res
 int read_scratchpad_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_file_name[length];
-  char raw_buffer_offset[length];
-  char raw_file_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_file_name[length + 1];
+  char raw_buffer_offset[length + 1];
+  char raw_file_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *file_name;
   unsigned int buffer_offset;
@@ -4482,7 +4468,7 @@ int read_scratchpad_ccc(bool perform_check, unsigned int line_number, char *rest
     }
   }
 
-  if (!perform_check && size + buffer_offset > ccc_main_scratchpad_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(buffer_offset, size, ccc_main_scratchpad_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of scratchpad,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -4503,7 +4489,7 @@ int read_scratchpad_ccc(bool perform_check, unsigned int line_number, char *rest
       return (-1);
     }
     long long file_size = ftello(readfile);
-    if (size + buffer_offset > file_size)
+    if (!buffer_range_valid_ccc(buffer_offset, size, (unsigned long long)file_size))
     {
       fprintf(stderr, "ERROR: Attempt to read past end of file,\n");
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -4532,8 +4518,8 @@ int read_scratchpad_ccc(bool perform_check, unsigned int line_number, char *rest
 int delete_file_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_file_name[length];
-  char leftover[length];
+  char raw_file_name[length + 1];
+  char leftover[length + 1];
   char *file_name;
   char *error_string = "Error processing DELETEFILE command on line";
   int scanline = sscanf(rest_of_line, "%s %[^\n]", raw_file_name, leftover);
@@ -4584,8 +4570,8 @@ int delete_file_ccc(bool perform_check, unsigned int line_number, char *rest_of_
 int call_command_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_command[length];
-  char leftover[length];
+  char raw_command[length + 1];
+  char leftover[length + 1];
   char *command;
   char *error_string = "Error processing CALLCOMMAND command on line";
   int scanline = sscanf(rest_of_line, "%s %[^\n]", raw_command, leftover);
@@ -4635,8 +4621,8 @@ int call_command_ccc(bool perform_check, unsigned int line_number, char *rest_of
 int user_input_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_variable_name[length];
-  char leftover[length];
+  char raw_variable_name[length + 1];
+  char leftover[length + 1];
   char *error_string = "Error processing USERINPUT command on line";
   int scanline = sscanf(rest_of_line, "%s %[^\n]", raw_variable_name, leftover);
   if (scanline != 1)
@@ -4683,6 +4669,7 @@ int user_input_ccc(bool perform_check, unsigned int line_number, char *rest_of_l
     {
       fprintf(stdout, "> ");
       char input_text[MAX_VARIABLE_LENGTH];
+      input_text[0] = '\0';
       fflush(stdout);
       if (fgets(input_text, sizeof input_text, stdin) != NULL)
       {
@@ -4692,7 +4679,7 @@ int user_input_ccc(bool perform_check, unsigned int line_number, char *rest_of_l
           *newline = '\0'; // overwrite trailing newline
         }
       }
-      strcpy(string_variable_pointer_ccc[var_num], input_text);
+      snprintf(string_variable_pointer_ccc[var_num], MAX_VARIABLE_LENGTH, "%s", input_text);
       fprintf(stdout, "%s\n", input_text);
     }
   }
@@ -4710,7 +4697,7 @@ int user_input_ccc(bool perform_check, unsigned int line_number, char *rest_of_l
 int setmainscratchpad_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_offset[length];
+  char raw_offset[length + 1];
   char leftover[MAX_LINE_LENGTH];
   char *endptr;
   unsigned long long offset;
@@ -4722,24 +4709,27 @@ int setmainscratchpad_ccc(bool perform_check, unsigned int line_number, char *re
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
+  long long parsed_offset;
   if (raw_offset[0] == '$')
   {
-    offset = get_number_variable_value_ccc(raw_offset);
-    if (return_value_ccc < 0)
+    parsed_offset = get_number_variable_value_ccc(raw_offset);
+    if (return_value_ccc < 0 || parsed_offset < 0)
     {
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
       return (-1);
     }
+    offset = (unsigned long long)parsed_offset;
   }
   else
   {
-    offset = strtoll(raw_offset, &endptr, 0);
-    if (*endptr)
+    parsed_offset = strtoll(raw_offset, &endptr, 0);
+    if (*endptr || parsed_offset < 0)
     {
       fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
       return (-1);
     }
+    offset = (unsigned long long)parsed_offset;
   }
   if (perform_check)
   {
@@ -4761,21 +4751,11 @@ int setmainscratchpad_ccc(bool perform_check, unsigned int line_number, char *re
   }
 
   int current_line = line_number + 1;
-  char *full_line;
-  if (command_line_ccc)
-  {
-    fprintf(stdout, "setscratchpad> ");
-    char input_text[MAX_LINE_LENGTH];
-    fflush(stdout);
-    fgets(input_text, sizeof input_text, stdin);
-    full_line = input_text;
-  }
-  else
-  {
-    full_line = get_full_line_ccc(current_line);
-  }
   char line[MAX_LINE_LENGTH];
-  strcpy(line, full_line);
+  if (read_setbuffer_line_ccc(command_line_ccc, current_line, "setscratchpad> ", line, sizeof line, error_string, line_number) != 0)
+  {
+    return (-1);
+  }
   char raw_byte[MAX_LINE_LENGTH];
   unsigned int byte_count = 0;
   unsigned int byte_offset = 0;
@@ -4794,31 +4774,26 @@ int setmainscratchpad_ccc(bool perform_check, unsigned int line_number, char *re
     if (length == 0)
     {
       current_line++;
-      char *full_line;
-      if (command_line_ccc)
+      if (read_setbuffer_line_ccc(command_line_ccc, current_line, "setscratchpad> ", line, sizeof line, error_string, line_number) != 0)
       {
-        fprintf(stdout, "setscratchpad> ");
-        char input_text[MAX_LINE_LENGTH];
-        fflush(stdout);
-        if (!fgets(input_text, sizeof input_text, stdin))
-          input_text[0] = '\0';
-        full_line = input_text;
+        return (-1);
       }
-      else
-      {
-        full_line = get_full_line_ccc(current_line);
-      }
-      strcpy(line, full_line);
     }
     else if (raw_byte[length - 1] == ':')
     {
-      byte_offset = strtoll(raw_byte, NULL, 16);
-      strcpy(line, leftover);
+      if (parse_hex_offset_ccc(raw_byte, &byte_offset) != 0)
+      {
+        fprintf(stderr, "Error! Offset \'%s\' on line %d was unable to be completely processed.\n", raw_byte, current_line + 1);
+        fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+        return (-1);
+      }
+      snprintf(line, sizeof line, "%s", leftover);
       byte_count = 0;
     }
     else
     {
-      if (!perform_check && byte_count + 1 + byte_offset + offset > ccc_main_scratchpad_size_ccc)
+      if (!perform_check &&
+          (offset > ccc_main_scratchpad_size_ccc || (unsigned long long)byte_offset + byte_count + 1 > ccc_main_scratchpad_size_ccc - offset))
       {
         fprintf(stderr, "Error! End of scratchpad reached at \'%s\' on line %d.\n", raw_byte, current_line + 1);
         fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -4848,7 +4823,7 @@ int setmainscratchpad_ccc(bool perform_check, unsigned int line_number, char *re
       int high_value = 0;
       if (value > 255)
       {
-        if (byte_count + 8 + byte_offset + offset > ccc_main_scratchpad_size_ccc)
+        if (offset > ccc_main_scratchpad_size_ccc || (unsigned long long)byte_offset + byte_count + 8 > ccc_main_scratchpad_size_ccc - offset)
         {
           fprintf(stderr, "Error! End of scratchpad reached at \'%s\' on line %d.\n", raw_byte, current_line + 1);
           fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -4861,12 +4836,12 @@ int setmainscratchpad_ccc(bool perform_check, unsigned int line_number, char *re
         if (high_value)
         {
           unsigned long long c = value;
-          memcpy(ccc_scratchpad_ccc + byte_offset + offset + byte_count, &c, 8);
+          memcpy(ccc_scratchpad_ccc + offset + byte_offset + byte_count, &c, 8);
         }
         else
         {
           unsigned char c = value;
-          memcpy(ccc_scratchpad_ccc + byte_offset + offset + byte_count, &c, 1);
+          memcpy(ccc_scratchpad_ccc + offset + byte_offset + byte_count, &c, 1);
         }
       }
       strcpy(line, leftover);
@@ -4907,8 +4882,8 @@ int endmainscratchpad_ccc(bool perform_check, unsigned int line_number, char *re
 int change_main_scratchpad_size_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_size[length];
-  char leftover[length];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned long long size;
   bool size_is_variable = false;
@@ -4957,10 +4932,10 @@ int change_main_scratchpad_size_ccc(bool perform_check, unsigned int line_number
 int copy_buffer_to_scratch_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_buffer_offset[length];
-  char raw_scratch_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_buffer_offset[length + 1];
+  char raw_scratch_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned int buffer_offset;
   unsigned int scratch_offset;
@@ -5041,13 +5016,13 @@ int copy_buffer_to_scratch_ccc(bool perform_check, unsigned int line_number, cha
     }
   }
 
-  if (!perform_check && size + buffer_offset > ccc_main_buffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(buffer_offset, size, ccc_main_buffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
-  if (!perform_check && size + scratch_offset > ccc_main_scratchpad_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(scratch_offset, size, ccc_main_scratchpad_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of scratchpad,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -5065,10 +5040,10 @@ int copy_buffer_to_scratch_ccc(bool perform_check, unsigned int line_number, cha
 int copy_scratch_to_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_buffer_offset[length];
-  char raw_scratch_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_buffer_offset[length + 1];
+  char raw_scratch_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned int buffer_offset;
   unsigned int scratch_offset;
@@ -5149,14 +5124,14 @@ int copy_scratch_to_buffer_ccc(bool perform_check, unsigned int line_number, cha
     }
   }
 
-  if (!perform_check && size + scratch_offset > ccc_main_scratchpad_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(scratch_offset, size, ccc_main_scratchpad_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of scratchpad,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
 
-  if (!perform_check && size + buffer_offset > ccc_main_buffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(buffer_offset, size, ccc_main_buffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -5220,9 +5195,9 @@ int variable_check_ccc(bool perform_check, unsigned int line_number, char *rest_
 int printscratchpad_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   unsigned int offset;
   unsigned int size;
   char *error_string = "Error processing PRINTSCRATCHPAD command on line";
@@ -5280,7 +5255,7 @@ int printscratchpad_ccc(bool perform_check, unsigned int line_number, char *rest
       return (-1);
     }
   }
-  if (!perform_check && size + offset > ccc_main_scratchpad_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(offset, size, ccc_main_scratchpad_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to print past end of scratchpad,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -5354,16 +5329,16 @@ int gosub_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
   // if not checking then set the new line number
   if (!perform_check)
   {
-    ccc_subroutine_stack_ccc[subroutine_stack_counter_ccc] = line_number;
-    subroutine_while_stack_ccc[subroutine_stack_counter_ccc] = while_stack_counter_ccc;
-    subroutine_endif_stack_ccc[subroutine_stack_counter_ccc] = endif_stack_counter_ccc;
-    subroutine_stack_counter_ccc++;
-    if (subroutine_stack_counter_ccc > MAX_SUB_LEVEL)
+    if (subroutine_stack_counter_ccc >= MAX_SUB_LEVEL)
     {
       fprintf(stderr, "\nError: Subroutine level exceeded maximum of %d,\n", MAX_SUB_LEVEL);
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
       return (-1);
     }
+    ccc_subroutine_stack_ccc[subroutine_stack_counter_ccc] = line_number;
+    subroutine_while_stack_ccc[subroutine_stack_counter_ccc] = while_stack_counter_ccc;
+    subroutine_endif_stack_ccc[subroutine_stack_counter_ccc] = endif_stack_counter_ccc;
+    subroutine_stack_counter_ccc++;
     return (new_line);
   }
 
@@ -5599,16 +5574,16 @@ int ifstate_ccc(bool perform_check, unsigned int line_number, char *rest_of_line
 
   if (!perform_check)
   {
-    ccc_endif_stack_ccc[endif_stack_counter_ccc] = matching_endif;
-    // fprintf (stdout, "endifstack=%d counter=%d\n", ccc_endif_stack_ccc[endif_stack_counter_ccc], endif_stack_counter_ccc);
-    statement_condition_ccc[endif_stack_counter_ccc] = false;
-    endif_stack_counter_ccc++;
-    if (endif_stack_counter_ccc > MAX_ENDIF_LEVEL)
+    if (endif_stack_counter_ccc >= MAX_ENDIF_LEVEL)
     {
       fprintf(stderr, "\nError: IF statement level exceeded maximum of %d,\n", MAX_ENDIF_LEVEL);
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
       return (-1);
     }
+    ccc_endif_stack_ccc[endif_stack_counter_ccc] = matching_endif;
+    // fprintf (stdout, "endifstack=%d counter=%d\n", ccc_endif_stack_ccc[endif_stack_counter_ccc], endif_stack_counter_ccc);
+    statement_condition_ccc[endif_stack_counter_ccc] = false;
+    endif_stack_counter_ccc++;
 
     if (statement == 0)
     {
@@ -5657,7 +5632,7 @@ int elsestate_ccc(bool perform_check, unsigned int line_number, char *rest_of_li
   char *error_string = "Error processing ELSE command on line";
   int length = strlen(rest_of_line);
   char temp[length + 1];
-  char leftover[length];
+  char leftover[length + 1];
   int scanline = sscanf(rest_of_line, "%s %[^\n]", temp, leftover);
   if (scanline > 0)
   {
@@ -5704,7 +5679,7 @@ int ccc_elseif_ccc(bool perform_check, unsigned int line_number, char *rest_of_l
     return (-1);
   }
 
-  if (statement_condition_ccc[endif_stack_counter_ccc - 1])
+  if (!perform_check && statement_condition_ccc[endif_stack_counter_ccc - 1])
   {
     return (ccc_endif_stack_ccc[endif_stack_counter_ccc - 1] - 1);
   }
@@ -5906,20 +5881,17 @@ int dowhile_ccc(bool perform_check, unsigned int line_number, char *rest_of_line
 
   if (!perform_check)
   {
-    done_stack_ccc[while_stack_counter_ccc] = matching_done;
-    ccc_while_stack_ccc[while_stack_counter_ccc] = line_number;
-    while_condition_ccc[while_stack_counter_ccc] = false;
-    while_endif_stack_ccc[while_stack_counter_ccc] = endif_stack_counter_ccc;
-    while_stack_counter_ccc++;
-
-    // fprintf (stdout, "while count=%d condition=%d whilestack=%d donestack=%d\n", while_stack_counter_ccc-1, while_condition_ccc[while_stack_counter_ccc-1], ccc_while_stack_ccc[while_stack_counter_ccc-1]+1, done_stack_ccc[while_stack_counter_ccc-1]+1);
-
-    if (while_stack_counter_ccc > MAX_WHILE_LEVEL)
+    if (while_stack_counter_ccc >= MAX_WHILE_LEVEL)
     {
       fprintf(stderr, "\nError: WHILE statement level exceeded maximum of %d,\n", MAX_WHILE_LEVEL);
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
       return (-1);
     }
+    done_stack_ccc[while_stack_counter_ccc] = matching_done;
+    ccc_while_stack_ccc[while_stack_counter_ccc] = line_number;
+    while_condition_ccc[while_stack_counter_ccc] = false;
+    while_endif_stack_ccc[while_stack_counter_ccc] = endif_stack_counter_ccc;
+    while_stack_counter_ccc++;
 
     if (statement == 0)
     {
@@ -6005,10 +5977,10 @@ int dobreak_ccc(bool perform_check, unsigned int line_number)
 int string_to_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   unsigned int length = strlen(rest_of_line);
-  char raw_usbbuffer_offset[length];
-  char raw_variable_name[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_usbbuffer_offset[length + 1];
+  char raw_variable_name[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned int usbbuffer_offset;
   char extracted_var[MAX_LINE_LENGTH];
@@ -6073,7 +6045,7 @@ int string_to_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *
   if (raw_variable_name[0] == '$')
   {
     char var_name[MAX_VARIABLE_NAME_LENGTH];
-    sscanf(raw_variable_name + 1, "%s", var_name);
+    sscanf(raw_variable_name + 1, "%63s", var_name);
     return_value_ccc = check_variable_ccc(var_name);
     if (return_value_ccc < 1)
     {
@@ -6102,7 +6074,7 @@ int string_to_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *
     return (-1);
   }
 
-  if (size + usbbuffer_offset > ccc_main_usbbuffer_size_ccc)
+  if (!buffer_range_valid_ccc(usbbuffer_offset, size, ccc_main_usbbuffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to write past end of usb buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -6124,9 +6096,9 @@ int string_to_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *
 int wordflip_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   unsigned int offset;
   unsigned int size;
   char *error_string = "Error processing WORDFLIPUSBBUFFER command on line";
@@ -6144,47 +6116,25 @@ int wordflip_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *r
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
-  if (raw_offset[0] == '$')
+  if (parse_unsigned_int_ccc(raw_offset, &offset) != 0)
   {
-    offset = get_number_variable_value_ccc(raw_offset);
-    if (return_value_ccc < 0)
-    {
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
+    fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
+    fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+    return (-1);
   }
-  else
+  if (parse_unsigned_int_ccc(raw_size, &size) != 0)
   {
-    char *endptr;
-    offset = strtoll(raw_offset, &endptr, 0);
-    if (*endptr)
-    {
-      fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
+    fprintf(stderr, "Error! Size \'%s\' was unable to be completely processed.\n", raw_size);
+    fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+    return (-1);
   }
-  if (raw_size[0] == '$')
+  if (size == 0)
   {
-    size = get_number_variable_value_ccc(raw_size);
-    if (return_value_ccc < 0)
-    {
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
+    fprintf(stderr, "Error! Size must be greater than zero,\n");
+    fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+    return (-1);
   }
-  else
-  {
-    char *endptr;
-    size = strtoll(raw_size, &endptr, 0);
-    if (*endptr)
-    {
-      fprintf(stderr, "Error! Size \'%s\' was unable to be completely processed.\n", raw_size);
-      fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
-      return (-1);
-    }
-  }
-  if (size + offset > ccc_main_usbbuffer_size_ccc)
+  if (offset > ccc_main_usbbuffer_size_ccc || size > ccc_main_usbbuffer_size_ccc - offset)
   {
     fprintf(stderr, "ERROR: Attempt to flip past end of usb buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -6194,7 +6144,7 @@ int wordflip_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *r
   if (!perform_check)
   {
     unsigned int i;
-    for (i = 0; i < size - 1; i += 2)
+    for (i = 0; i + 1 < size; i += 2)
     {
       unsigned char a;
       unsigned char b;
@@ -6210,11 +6160,11 @@ int wordflip_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *r
 int write_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_file_name[length];
-  char raw_buffer_offset[length];
-  char raw_file_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_file_name[length + 1];
+  char raw_buffer_offset[length + 1];
+  char raw_file_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *file_name;
   unsigned long long buffer_offset;
@@ -6317,7 +6267,7 @@ int write_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest
     }
   }
 
-  if (!perform_check && size + buffer_offset > ccc_main_usbbuffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(buffer_offset, size, ccc_main_usbbuffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of usb buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -6327,6 +6277,11 @@ int write_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest
   if (!perform_check)
   {
     FILE *createfile = fopen(file_name, "ab");
+    if (createfile == NULL)
+    {
+      fprintf(stderr, "Cannot open %s for writing (%s).\nAborting...\n", file_name, strerror(errno));
+      return (-1);
+    }
     fclose(createfile);
     FILE *writefile = fopen(file_name, "rb+");
     if (writefile == NULL)
@@ -6353,11 +6308,11 @@ int write_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest
 int read_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_file_name[length];
-  char raw_buffer_offset[length];
-  char raw_file_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_file_name[length + 1];
+  char raw_buffer_offset[length + 1];
+  char raw_file_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *file_name;
   unsigned int buffer_offset;
@@ -6460,7 +6415,7 @@ int read_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_
     }
   }
 
-  if (!perform_check && size + buffer_offset > ccc_main_usbbuffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(buffer_offset, size, ccc_main_usbbuffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of usb buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -6481,7 +6436,7 @@ int read_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_
       return (-1);
     }
     long long file_size = ftello(readfile);
-    if (size + buffer_offset > file_size)
+    if (!buffer_range_valid_ccc(buffer_offset, size, (unsigned long long)file_size))
     {
       fprintf(stderr, "ERROR: Attempt to read past end of file,\n");
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -6508,9 +6463,9 @@ int read_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_
 int print_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   unsigned int offset;
   unsigned int size;
   char *error_string = "Error processing PRINTUSBBUFFER command on line";
@@ -6568,7 +6523,7 @@ int print_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest
       return (-1);
     }
   }
-  if (!perform_check && size + offset > ccc_main_usbbuffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(offset, size, ccc_main_usbbuffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to print past end of usb buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -6602,7 +6557,7 @@ int print_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest
 int set_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_offset[length];
+  char raw_offset[length + 1];
   char leftover[MAX_LINE_LENGTH];
   char *endptr;
   unsigned long long offset;
@@ -6614,24 +6569,27 @@ int set_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_o
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
+  long long parsed_offset;
   if (raw_offset[0] == '$')
   {
-    offset = get_number_variable_value_ccc(raw_offset);
-    if (return_value_ccc < 0)
+    parsed_offset = get_number_variable_value_ccc(raw_offset);
+    if (return_value_ccc < 0 || parsed_offset < 0)
     {
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
       return (-1);
     }
+    offset = (unsigned long long)parsed_offset;
   }
   else
   {
-    offset = strtoll(raw_offset, &endptr, 0);
-    if (*endptr)
+    parsed_offset = strtoll(raw_offset, &endptr, 0);
+    if (*endptr || parsed_offset < 0)
     {
       fprintf(stderr, "Error! Offset \'%s\' was unable to be completely processed.\n", raw_offset);
       fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
       return (-1);
     }
+    offset = (unsigned long long)parsed_offset;
   }
   if (perform_check)
   {
@@ -6653,21 +6611,11 @@ int set_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_o
   }
 
   int current_line = line_number + 1;
-  char *full_line;
-  if (command_line_ccc)
-  {
-    fprintf(stdout, "setusbbuffer> ");
-    char input_text[MAX_LINE_LENGTH];
-    fflush(stdout);
-    fgets(input_text, sizeof input_text, stdin);
-    full_line = input_text;
-  }
-  else
-  {
-    full_line = get_full_line_ccc(current_line);
-  }
   char line[MAX_LINE_LENGTH];
-  strcpy(line, full_line);
+  if (read_setbuffer_line_ccc(command_line_ccc, current_line, "setusbbuffer> ", line, sizeof line, error_string, line_number) != 0)
+  {
+    return (-1);
+  }
   char raw_byte[MAX_LINE_LENGTH];
   unsigned int byte_count = 0;
   unsigned int byte_offset = 0;
@@ -6686,31 +6634,26 @@ int set_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_o
     if (length == 0)
     {
       current_line++;
-      char *full_line;
-      if (command_line_ccc)
+      if (read_setbuffer_line_ccc(command_line_ccc, current_line, "setusbbuffer> ", line, sizeof line, error_string, line_number) != 0)
       {
-        fprintf(stdout, "setusbbuffer> ");
-        char input_text[MAX_LINE_LENGTH];
-        fflush(stdout);
-        if (!fgets(input_text, sizeof input_text, stdin))
-          input_text[0] = '\0';
-        full_line = input_text;
+        return (-1);
       }
-      else
-      {
-        full_line = get_full_line_ccc(current_line);
-      }
-      strcpy(line, full_line);
     }
     else if (raw_byte[length - 1] == ':')
     {
-      byte_offset = strtoll(raw_byte, NULL, 16);
-      strcpy(line, leftover);
+      if (parse_hex_offset_ccc(raw_byte, &byte_offset) != 0)
+      {
+        fprintf(stderr, "Error! Offset \'%s\' on line %d was unable to be completely processed.\n", raw_byte, current_line + 1);
+        fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
+        return (-1);
+      }
+      snprintf(line, sizeof line, "%s", leftover);
       byte_count = 0;
     }
     else
     {
-      if (!perform_check && byte_count + 1 + byte_offset + offset > ccc_main_usbbuffer_size_ccc)
+      if (!perform_check &&
+          (offset > ccc_main_usbbuffer_size_ccc || (unsigned long long)byte_offset + byte_count + 1 > ccc_main_usbbuffer_size_ccc - offset))
       {
         fprintf(stderr, "Error! End of usb buffer reached at \'%s\' on line %d.\n", raw_byte, current_line + 1);
         fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -6740,7 +6683,7 @@ int set_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_o
       int high_value = 0;
       if (value > 255)
       {
-        if (byte_count + 8 + byte_offset + offset > ccc_main_usbbuffer_size_ccc)
+        if (offset > ccc_main_usbbuffer_size_ccc || (unsigned long long)byte_offset + byte_count + 8 > ccc_main_usbbuffer_size_ccc - offset)
         {
           fprintf(stderr, "Error! End of usb buffer reached at \'%s\' on line %d.\n", raw_byte, current_line + 1);
           fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -6753,12 +6696,12 @@ int set_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_o
         if (high_value)
         {
           unsigned long long c = value;
-          memcpy(ccc_usbbuffer_ccc + byte_offset + offset + byte_count, &c, 8);
+          memcpy(ccc_usbbuffer_ccc + offset + byte_offset + byte_count, &c, 8);
         }
         else
         {
           unsigned char c = value;
-          memcpy(ccc_usbbuffer_ccc + byte_offset + offset + byte_count, &c, 1);
+          memcpy(ccc_usbbuffer_ccc + offset + byte_offset + byte_count, &c, 1);
         }
       }
       strcpy(line, leftover);
@@ -6798,8 +6741,8 @@ int end_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_o
 int change_usbbuffer_size_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_size[length];
-  char leftover[length];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned long long size;
   bool size_is_variable = false;
@@ -6848,10 +6791,10 @@ int change_usbbuffer_size_ccc(bool perform_check, unsigned int line_number, char
 int copy_usbbuffer_to_buffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_buffer_offset[length];
-  char raw_usb_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_buffer_offset[length + 1];
+  char raw_usb_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned int buffer_offset;
   unsigned int usb_offset;
@@ -6932,14 +6875,14 @@ int copy_usbbuffer_to_buffer_ccc(bool perform_check, unsigned int line_number, c
     }
   }
 
-  if (!perform_check && size + usb_offset > ccc_main_usbbuffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(usb_offset, size, ccc_main_usbbuffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of usb buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
 
-  if (!perform_check && size + buffer_offset > ccc_main_buffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(buffer_offset, size, ccc_main_buffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -6956,10 +6899,10 @@ int copy_usbbuffer_to_buffer_ccc(bool perform_check, unsigned int line_number, c
 int copy_buffer_to_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_buffer_offset[length];
-  char raw_usb_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_buffer_offset[length + 1];
+  char raw_usb_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned int buffer_offset;
   unsigned int usb_offset;
@@ -7040,13 +6983,13 @@ int copy_buffer_to_usbbuffer_ccc(bool perform_check, unsigned int line_number, c
     }
   }
 
-  if (!perform_check && size + buffer_offset > ccc_main_buffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(buffer_offset, size, ccc_main_buffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
-  if (!perform_check && size + usb_offset > ccc_main_usbbuffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(usb_offset, size, ccc_main_usbbuffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of usb buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -7063,10 +7006,10 @@ int copy_buffer_to_usbbuffer_ccc(bool perform_check, unsigned int line_number, c
 int copy_usbbuffer_to_scratch_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_usb_offset[length];
-  char raw_scratch_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_usb_offset[length + 1];
+  char raw_scratch_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned int usb_offset;
   unsigned int scratch_offset;
@@ -7147,13 +7090,13 @@ int copy_usbbuffer_to_scratch_ccc(bool perform_check, unsigned int line_number, 
     }
   }
 
-  if (!perform_check && size + usb_offset > ccc_main_usbbuffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(usb_offset, size, ccc_main_usbbuffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of usb buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
-  if (!perform_check && size + scratch_offset > ccc_main_scratchpad_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(scratch_offset, size, ccc_main_scratchpad_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of scratchpad,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -7170,10 +7113,10 @@ int copy_usbbuffer_to_scratch_ccc(bool perform_check, unsigned int line_number, 
 int copy_scratch_to_usbbuffer_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_usb_offset[length];
-  char raw_scratch_offset[length];
-  char raw_size[length];
-  char leftover[length];
+  char raw_usb_offset[length + 1];
+  char raw_scratch_offset[length + 1];
+  char raw_size[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned int usb_offset;
   unsigned int scratch_offset;
@@ -7254,14 +7197,14 @@ int copy_scratch_to_usbbuffer_ccc(bool perform_check, unsigned int line_number, 
     }
   }
 
-  if (!perform_check && size + scratch_offset > ccc_main_scratchpad_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(scratch_offset, size, ccc_main_scratchpad_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of scratchpad,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
     return (-1);
   }
 
-  if (!perform_check && size + usb_offset > ccc_main_usbbuffer_size_ccc)
+  if (!perform_check && !buffer_range_valid_ccc(usb_offset, size, ccc_main_usbbuffer_size_ccc))
   {
     fprintf(stderr, "ERROR: Attempt to copy past end of usb buffer,\n");
     fprintf(stderr, "%s %u.\n", error_string, line_number - 1);
@@ -7278,8 +7221,8 @@ int copy_scratch_to_usbbuffer_ccc(bool perform_check, unsigned int line_number, 
 int usbtimeout_ccc(bool perform_check, unsigned int line_number, char *rest_of_line)
 {
   int length = strlen(rest_of_line);
-  char raw_time[length];
-  char leftover[length];
+  char raw_time[length + 1];
+  char leftover[length + 1];
   char *endptr;
   unsigned long long time;
   char *error_string = "Error processing USBTIMEOUT command on line";
@@ -7321,8 +7264,8 @@ int send_usb_control_msg_ccc(bool perform_check, unsigned int line_number, char 
 {
   int cmd_length = 4;
   int length = strlen(rest_of_line);
-  char raw_b[cmd_length][length];
-  char leftover[length];
+  char raw_b[cmd_length][length + 1];
+  char leftover[length + 1];
   char *endptr;
   char *error_string = "Error processing SENDUSBCONTROLMSG command on line";
 
@@ -7524,7 +7467,7 @@ int serial_send_ccc(bool perform_check, unsigned int line_number, char *rest_of_
       int slen = len < 80 ? len : 80;
       char printable[128];
       int j = 0;
-      for (i = 0; i < slen && j < (int)sizeof(printable) - 1; i++)
+      for (i = 0; i < slen && j < (int)sizeof(printable) - 2; i++)
       {
         if (p[i] == '\n')
         {
