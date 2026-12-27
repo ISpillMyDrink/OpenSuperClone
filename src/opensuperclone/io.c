@@ -184,28 +184,29 @@ int post_ioctl_ccc(void)
   if (descriptor && io_hdr.sb_len_wr > 21 && io_hdr.sbp[8] == 0x9 && io_hdr.sbp[9] == 0xc)
   {
     int additional_sense_length = io_hdr.sbp[7];
-    unsigned char ata_return_descriptor[additional_sense_length];
-    int i;
-    for (i = 0; i < additional_sense_length; i++)
+    // The ATA return descriptor needs at least 14 bytes of payload; ignore
+    // shorter descriptors instead of reading past the end of the sense data.
+    if (additional_sense_length >= 14)
     {
-      memcpy(&ata_return_descriptor[i], &io_hdr.sbp[i + 8], 1);
-    }
+      unsigned char ata_return_descriptor[14];
+      memcpy(ata_return_descriptor, &io_hdr.sbp[8], sizeof ata_return_descriptor);
 
-    set_number_variable_value_ccc("$ata_return_error", ata_return_descriptor[3]);
-    int count = (ata_return_descriptor[4] << 8) + ata_return_descriptor[5];
-    set_number_variable_value_ccc("$ata_return_count", count);
-    long long lba = ((unsigned long long)ata_return_descriptor[10] << 48) + ((unsigned long long)ata_return_descriptor[8] << 32) +
-                    ((unsigned long long)ata_return_descriptor[6] << 24) + ((unsigned long long)ata_return_descriptor[11] << 16) +
-                    ((unsigned long long)ata_return_descriptor[9] << 8) + ata_return_descriptor[7];
-    set_number_variable_value_ccc("$ata_return_lba", lba);
-    set_number_variable_value_ccc("$ata_return_device", ata_return_descriptor[12]);
-    set_number_variable_value_ccc("$ata_return_status", ata_return_descriptor[13]);
-    memcpy(&ata_error_ccc, &ata_return_descriptor[3], 1);
-    memcpy(&ata_status_ccc, &ata_return_descriptor[13], 1);
-    memcpy(&ata_device_ccc, &ata_return_descriptor[12], 1);
-    ata_lba_ccc = lba;
-    ata_count_ccc = count;
-    ata_return_valid_ccc = 1;
+      set_number_variable_value_ccc("$ata_return_error", ata_return_descriptor[3]);
+      int count = (ata_return_descriptor[4] << 8) + ata_return_descriptor[5];
+      set_number_variable_value_ccc("$ata_return_count", count);
+      long long lba = ((unsigned long long)ata_return_descriptor[10] << 48) + ((unsigned long long)ata_return_descriptor[8] << 32) +
+                      ((unsigned long long)ata_return_descriptor[6] << 24) + ((unsigned long long)ata_return_descriptor[11] << 16) +
+                      ((unsigned long long)ata_return_descriptor[9] << 8) + ata_return_descriptor[7];
+      set_number_variable_value_ccc("$ata_return_lba", lba);
+      set_number_variable_value_ccc("$ata_return_device", ata_return_descriptor[12]);
+      set_number_variable_value_ccc("$ata_return_status", ata_return_descriptor[13]);
+      memcpy(&ata_error_ccc, &ata_return_descriptor[3], 1);
+      memcpy(&ata_status_ccc, &ata_return_descriptor[13], 1);
+      memcpy(&ata_device_ccc, &ata_return_descriptor[12], 1);
+      ata_lba_ccc = lba;
+      ata_count_ccc = count;
+      ata_return_valid_ccc = 1;
+    }
   }
   else if (fixed && io_hdr.sb_len_wr > 17)
   {
@@ -971,7 +972,7 @@ int usb_get_sense_ccc(void)
   unsigned int n;
   for (n = 0; n < sensebuffer_size_ccc; n++)
   {
-    memcpy(&raw_sense, sensebuffer_ccc, 1);
+    memcpy(&raw_sense[n], sensebuffer_ccc + n, 1);
   }
 
   if (0 && descriptor && sensebuffer_size_ccc > 21 && raw_sense[8] == 0x9 && raw_sense[9] == 0xc)
@@ -3541,6 +3542,12 @@ int hba_reset_ccc(void)
         return (-1);
       }
       FILE *hba_debug_reset_file = fopen("hba_reset_debug.log", "w");
+      if (hba_debug_reset_file == NULL)
+      {
+        snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "Cannot open hba_reset_debug.log for writing (%s).\n", strerror(errno));
+        message_error_ccc(tempmessage_ccc);
+        return (-1);
+      }
       fprintf(hba_debug_reset_file, "%s %s hba debug reset file created at ", title_ccc, version_number_ccc);
       time_t mytime;
       mytime = time(NULL);
@@ -4374,6 +4381,11 @@ int dump_hba_port_fis_command_data_ccc(unsigned long long hba_address, unsigned 
 int hba_test_ccc(void)
 {
   FILE *hba_debug_file = fopen("hba_debug.log", "w");
+  if (hba_debug_file == NULL)
+  {
+    fprintf(stderr, "Cannot open hba_debug.log for writing (%s).\n", strerror(errno));
+    return (-1);
+  }
   fprintf(hba_debug_file, "%s %s hba debug file created at ", title_ccc, version_number_ccc);
   time_t mytime;
   mytime = time(NULL);
@@ -6049,6 +6061,17 @@ int refresh_status_ccc(int disk_fd)
   return (0);
 }
 
+// Check that popen() succeeded, reporting the command that could not be run.
+static int popen_succeeded_ccc(FILE *fp, const char *command)
+{
+  if (fp != NULL)
+  {
+    return (0);
+  }
+  fprintf(stderr, "Error running command '%s' (%s)\n", command, strerror(errno));
+  return (-1);
+}
+
 int find_all_devices_ccc(void)
 {
   if (usb_mode_ccc)
@@ -6099,9 +6122,13 @@ int find_all_devices_ccc(void)
       strcpy(command, "ls /sys/bus/pci/drivers | grep ata_");
     }
     FILE *fp = popen(command, "r");
+    if (popen_succeeded_ccc(fp, command) != 0)
+    {
+      return (-1);
+    }
     int rows = MAX_DRIVERS;
     int cols = 255;
-    char list[cols][rows];
+    char list[rows][cols];
     int i;
     char line[cols];
     i = 0;
@@ -6155,6 +6182,10 @@ int find_all_devices_ccc(void)
       strcpy(command, "ls /dev | grep -w sd.");
     }
     FILE *fp = popen(command, "r");
+    if (popen_succeeded_ccc(fp, command) != 0)
+    {
+      return (-1);
+    }
     int cols = 255;
     int i;
     char line[cols];
@@ -6212,6 +6243,10 @@ int find_all_devices_ccc(void)
     char command[255];
     strcpy(command, "lsblk -d -n -b -o NAME,SIZE,LOG-SEC,MODEL");
     FILE *fp = popen(command, "r");
+    if (popen_succeeded_ccc(fp, command) != 0)
+    {
+      return (-1);
+    }
     int cols = 255;
     int i;
     char line[cols];
@@ -6237,9 +6272,8 @@ int find_all_devices_ccc(void)
       strcpy(raw_size, "");
       strcpy(raw_bytes_per_sec, "");
       sscanf(line, "%s %s %s %[^\n]", name, raw_size, raw_bytes_per_sec, model);
-      strcpy(drive_list_ccc[device_count_ccc], "/dev/");
-      strcat(drive_list_ccc[device_count_ccc], name);
-      strncpy(model_ccc[device_count_ccc], model, sizeof(model_ccc[device_count_ccc]) - 1);
+      snprintf(drive_list_ccc[device_count_ccc], sizeof(drive_list_ccc[device_count_ccc]), "/dev/%s", name);
+      snprintf(model_ccc[device_count_ccc], sizeof(model_ccc[device_count_ccc]), "%s", model);
       // get device info
       long long size = strtoull(raw_size, NULL, 0);
       long long bytes_per_sec = strtoull(raw_bytes_per_sec, NULL, 0);
@@ -6265,14 +6299,16 @@ int find_bus_devices_ccc(char *driver)
 {
   // list possible bus devices
   char command[255];
-  strcpy(command, "ls /sys/bus/pci/drivers/");
-  strcat(command, driver);
-  strcat(command, " | grep 0000:");
+  snprintf(command, sizeof command, "ls /sys/bus/pci/drivers/%s | grep 0000:", driver);
   // fprintf (stdout, "%s\n", command);  //debug
   FILE *fp = popen(command, "r");
+  if (popen_succeeded_ccc(fp, command) != 0)
+  {
+    return (-1);
+  }
   int rows = MAX_BUSES;
   int cols = 255;
-  char list[cols][rows];
+  char list[rows][cols];
   int i;
   char line[cols];
   i = 0;
@@ -6305,12 +6341,14 @@ int find_bus_devices_ccc(char *driver)
 int get_device_resources_ccc(char *bus, char *driver)
 {
   char command[255];
-  strcpy(command, "cat /sys/bus/pci/devices/");
-  strcat(command, bus);
-  strcat(command, "/resource");
+  snprintf(command, sizeof command, "cat /sys/bus/pci/devices/%s/resource", bus);
   // fprintf (stdout, "%s\n", command);  //debug
 
   FILE *fp = popen(command, "r");
+  if (popen_succeeded_ccc(fp, command) != 0)
+  {
+    return (-1);
+  }
   int rows = MAX_RESOURCES;
   int cols = 255;
   char line[cols];
@@ -6343,6 +6381,12 @@ int get_device_resources_ccc(char *bus, char *driver)
     }
   }
 
+  if (i == 0)
+  {
+    pclose(fp);
+    return (0);
+  }
+
   unsigned long long real_start[i];
   unsigned long long real_end[i];
   unsigned long long real_flag[i];
@@ -6362,9 +6406,11 @@ int get_device_resources_ccc(char *bus, char *driver)
     }
   }
 
-  process_resources_ccc(real_start, real_end, real_flag, real_count, bus, driver);
-
   pclose(fp);
+  if (real_count > 0)
+  {
+    process_resources_ccc(real_start, real_end, real_flag, real_count, bus, driver);
+  }
   return (0);
 }
 
@@ -6386,6 +6432,11 @@ int process_resources_ccc(unsigned long long *start, unsigned long long *end, un
     int fixed_method = 1;
     if (fixed_method)
     {
+      if (count < 6)
+      {
+        fprintf(stderr, "Not enough HBA resource entries for %s\n", bus);
+        return (0);
+      }
       potential_hba_start = start[5];
       potential_hba_end = end[5];
     }
@@ -6464,6 +6515,11 @@ int process_resources_ccc(unsigned long long *start, unsigned long long *end, un
       int possible_device = ports_implemented & 1;
       if (possible_device)
       {
+        if (device_count_ccc >= MAX_DEVICES)
+        {
+          fprintf(stderr, "Maximum number of devices reached, ignoring remaining ports\n");
+          break;
+        }
         get_device_information_ccc(driver, bus, i, 0, device_count_ccc);
         strcpy(device_driver_ccc[device_count_ccc], driver);
         strcpy(device_bus_ccc[device_count_ccc], bus);
@@ -6515,6 +6571,11 @@ int process_resources_ccc(unsigned long long *start, unsigned long long *end, un
     int fixed_method = 1;
     if (fixed_method)
     {
+      if (count < 5)
+      {
+        fprintf(stderr, "Not enough IDE resource entries for %s\n", bus);
+        return (0);
+      }
       potential_chan0_reg = start[0];
       potential_chan0_con = start[1];
       potential_chan1_reg = start[2];
@@ -6586,6 +6647,15 @@ int process_resources_ccc(unsigned long long *start, unsigned long long *end, un
       else
       {
         // fprintf (stdout, "fail5\n");
+        success = 0;
+      }
+    }
+
+    if (success)
+    {
+      if (device_count_ccc + 4 > MAX_DEVICES)
+      {
+        fprintf(stderr, "Maximum number of devices reached, ignoring IDE controller %s\n", bus);
         success = 0;
       }
     }
@@ -7214,6 +7284,20 @@ int identify_device_ahci_ccc(int count)
 
   strcpy(model_ccc[count], "");
   strcpy(serial_ccc[count], "");
+
+  // Never touch a port that the kernel driver is still using. Identifying a
+  // device means stopping the port and swapping its command list/FIS buffers,
+  // which pulls the drive out from under the running kernel. On a shared HBA
+  // this can freeze unrelated drives, including the boot disk, because the
+  // kernel has to abort and hard reset every outstanding command. The device
+  // is still listed (so the port is visible in the menu), but choose_device_ccc()
+  // refuses to select it. --force-stupid keeps the old override for experts.
+  if (device_visable_ccc[count] && !force_stupid_ccc)
+  {
+    strcpy(model_ccc[count], "visible to OS");
+    strcpy(serial_ccc[count], "---");
+    return (1);
+  }
 
   if (enable_data_dump_ccc) // TODO this is for hba debug testing
   {
@@ -8408,6 +8492,11 @@ int choose_device_ccc(void)
     else
     {
       choice = new_source_ccc + 1;
+      if (choice < 1 || choice > device_count_ccc)
+      {
+        fprintf(stderr, "Error! Choice %d is out of range.\n", choice);
+        return (-1);
+      }
     }
 
     if (choice == -1)
@@ -8434,6 +8523,11 @@ int choose_device_ccc(void)
     strcpy(current_source_serial_ccc, serial_ccc[i]);
     current_device_type_ccc = device_type_ccc[i];
     disk_1_ccc = malloc(sizeof device_reference_ccc[i]);
+    if (disk_1_ccc == NULL)
+    {
+      fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+      return (-1);
+    }
     memcpy(disk_1_ccc, device_reference_ccc[i], sizeof device_reference_ccc[i]);
     if (drive_bytes_per_sector_ccc[i] > 0)
     {
@@ -8540,6 +8634,11 @@ int choose_device_ccc(void)
     else
     {
       choice = new_source_ccc + 1;
+      if (choice < 1 || choice > device_count_ccc)
+      {
+        fprintf(stderr, "Error! Choice %d is out of range.\n", choice);
+        return (-1);
+      }
     }
 
     if (choice == -1)
@@ -8565,6 +8664,11 @@ int choose_device_ccc(void)
     strcpy(current_source_serial_ccc, serial_ccc[i]);
     current_device_type_ccc = device_type_ccc[i];
     disk_1_ccc = malloc(sizeof device_reference_ccc[i]);
+    if (disk_1_ccc == NULL)
+    {
+      fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+      return (-1);
+    }
     memcpy(disk_1_ccc, device_reference_ccc[i], sizeof device_reference_ccc[i]);
     if (drive_bytes_per_sector_ccc[i] > 0)
     {
@@ -8642,6 +8746,11 @@ int choose_device_ccc(void)
     else
     {
       choice = new_source_ccc + 1;
+      if (choice < 1 || choice > device_count_ccc)
+      {
+        fprintf(stderr, "Error! Choice %d is out of range.\n", choice);
+        return (-1);
+      }
     }
 
     if (choice == -1)
@@ -8659,6 +8768,11 @@ int choose_device_ccc(void)
     check_choice = i;
     strcpy(check_serial, serial_ccc[i]);
     disk_1_ccc = malloc(sizeof drive_list_ccc[i]);
+    if (disk_1_ccc == NULL)
+    {
+      fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+      return (-1);
+    }
     memcpy(disk_1_ccc, drive_list_ccc[i], sizeof drive_list_ccc[i]);
     strcpy(current_source_model_ccc, model_ccc[i]);
     strcpy(current_source_serial_ccc, serial_ccc[i]);
@@ -8688,7 +8802,7 @@ int choose_device_ccc(void)
       // if odd
       if (device_select_ccc[check_choice])
       {
-        if (device_present_ccc[check_choice - 1] || device_visable_ccc[check_choice - 1])
+        if (check_choice > 0 && (device_present_ccc[check_choice - 1] || device_visable_ccc[check_choice - 1]))
         {
           same_controller = 1;
         }
@@ -8696,7 +8810,7 @@ int choose_device_ccc(void)
       // if even
       else
       {
-        if (device_present_ccc[check_choice + 1] || device_visable_ccc[check_choice + 1])
+        if (check_choice + 1 < MAX_DEVICES && (device_present_ccc[check_choice + 1] || device_visable_ccc[check_choice + 1]))
         {
           same_controller = 1;
         }
@@ -9142,6 +9256,7 @@ int choose_target_ccc(void)
   {
     while (keeptrying)
     {
+      choice = -1;
       strcpy(raw_value, "");
       int i;
       fprintf(stdout, "\nQ) Quit\n");
@@ -9178,7 +9293,14 @@ int choose_target_ccc(void)
         }
         else if (strcasecmp(raw_value, "N") == 0)
         {
-          disk_2_ccc = "/dev/null";
+          free(disk_2_ccc);
+          disk_2_ccc = malloc(sizeof input_text);
+          if (disk_2_ccc == NULL)
+          {
+            fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+            return (-1);
+          }
+          snprintf(disk_2_ccc, sizeof input_text, "/dev/null");
           break;
         }
         else if (strcasecmp(raw_value, "I") == 0)
@@ -9187,7 +9309,13 @@ int choose_target_ccc(void)
           fflush(stdout);
           if (fgets(input_text, sizeof input_text, stdin) != NULL)
           {
+            free(disk_2_ccc);
             disk_2_ccc = malloc(sizeof input_text);
+            if (disk_2_ccc == NULL)
+            {
+              fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+              return (-1);
+            }
             memset(disk_2_ccc, 0, sizeof input_text);
             sscanf(input_text, "%[^\n]", disk_2_ccc);
           }
@@ -9216,6 +9344,11 @@ int choose_target_ccc(void)
   else
   {
     choice = new_destination_ccc + 1;
+    if (choice < 1 || choice > device_count_ccc)
+    {
+      fprintf(stderr, "Error! Choice %d is out of range.\n", choice);
+      return (-1);
+    }
   }
 
   int i = choice - 1;
@@ -9228,6 +9361,11 @@ int choose_target_ccc(void)
   {
     free(disk_2_ccc);
     disk_2_ccc = malloc(sizeof drive_list_ccc[i]);
+    if (disk_2_ccc == NULL)
+    {
+      fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+      return (-1);
+    }
     memcpy(disk_2_ccc, drive_list_ccc[i], sizeof drive_list_ccc[i]);
     strcpy(current_destination_model_ccc, model_ccc[i]);
     strcpy(current_destination_serial_ccc, serial_ccc[i]);
@@ -9242,15 +9380,15 @@ int get_device_information_ccc(char *driver, char *bus, int bus_count, int devic
   strcpy(device_reference_ccc[current_device_count], "---");
   strcpy(device_name_ccc[current_device_count], "---");
   char command[255];
-  strcpy(command, "ls -p /sys/bus/pci/drivers/");
-  strcat(command, driver);
-  strcat(command, "/");
-  strcat(command, bus);
-  strcat(command, " |grep '/' | grep ata | sort -n -k1.4");
+  snprintf(command, sizeof command, "ls -p /sys/bus/pci/drivers/%s/%s |grep '/' | grep ata | sort -n -k1.4", driver, bus);
 
   char check_location[255];
   int found_location = 0;
   FILE *fp = popen(command, "r");
+  if (popen_succeeded_ccc(fp, command) != 0)
+  {
+    return (-1);
+  }
   int cols = 255;
   int i;
   char line[cols];
@@ -9298,15 +9436,13 @@ int get_device_information_ccc(char *driver, char *bus, int bus_count, int devic
   if (found_location)
   {
     char command[255];
-    strcpy(command, "ls -p /sys/bus/pci/drivers/");
-    strcat(command, driver);
-    strcat(command, "/");
-    strcat(command, bus);
-    strcat(command, "/");
-    strcat(command, check_location);
-    strcat(command, " | grep host");
+    snprintf(command, sizeof command, "ls -p /sys/bus/pci/drivers/%s/%s/%s | grep host", driver, bus, check_location);
 
     FILE *fp = popen(command, "r");
+    if (popen_succeeded_ccc(fp, command) != 0)
+    {
+      return (-1);
+    }
     int cols = 255;
     char line[cols];
     while (fgets(line, sizeof line, fp))
@@ -9337,16 +9473,13 @@ int get_device_information_ccc(char *driver, char *bus, int bus_count, int devic
   if (host_found)
   {
     char command[255];
-    strcpy(command, "ls -p /sys/bus/pci/drivers/");
-    strcat(command, driver);
-    strcat(command, "/");
-    strcat(command, bus);
-    strcat(command, "/");
-    strcat(command, check_location);
-    strcat(command, check_host);
-    strcat(command, " | grep target");
+    snprintf(command, sizeof command, "ls -p /sys/bus/pci/drivers/%s/%s/%s%s | grep target", driver, bus, check_location, check_host);
 
     FILE *fp = popen(command, "r");
+    if (popen_succeeded_ccc(fp, command) != 0)
+    {
+      return (-1);
+    }
     int cols = 255;
     char line[cols];
     while (fgets(line, sizeof line, fp))
@@ -9372,14 +9505,19 @@ int get_device_information_ccc(char *driver, char *bus, int bus_count, int devic
             break;
           }
         }
-        char temp = line[n - 2];
-        int device_compare = strtol(&temp, NULL, 0);
+        if (n < 2)
+        {
+          break;
+        }
+        char temp[2] = {line[n - 2], '\0'};
+        int device_compare = strtol(temp, NULL, 0);
         if (device == device_compare)
         {
-          // fprintf (stdout, "found target %s %s %c %d %d \n", check_location, line, temp, device, device_compare);  //debug
+          // fprintf (stdout, "found target %s %s %c %d %d \n", check_location, line, temp[0], device, device_compare);  //debug
           strcpy(check_target, line);
-          strcat(device_reference_ccc[current_device_count], ".0");
-          strncat(device_reference_ccc[current_device_count], &temp, 1);
+          size_t reference_length = strlen(device_reference_ccc[current_device_count]);
+          snprintf(device_reference_ccc[current_device_count] + reference_length,
+                   sizeof(device_reference_ccc[current_device_count]) - reference_length, ".0%c", temp[0]);
           device_visable_ccc[current_device_count] = true;
           target_found = 1;
           break;
@@ -9398,17 +9536,13 @@ int get_device_information_ccc(char *driver, char *bus, int bus_count, int devic
   if (target_found)
   {
     char command[255];
-    strcpy(command, "ls -p /sys/bus/pci/drivers/");
-    strcat(command, driver);
-    strcat(command, "/");
-    strcat(command, bus);
-    strcat(command, "/");
-    strcat(command, check_location);
-    strcat(command, check_host);
-    strcat(command, check_target);
-    strcat(command, " | grep :");
+    snprintf(command, sizeof command, "ls -p /sys/bus/pci/drivers/%s/%s/%s%s%s | grep :", driver, bus, check_location, check_host, check_target);
 
     FILE *fp = popen(command, "r");
+    if (popen_succeeded_ccc(fp, command) != 0)
+    {
+      return (-1);
+    }
     int cols = 255;
     char line[cols];
     while (fgets(line, sizeof line, fp))
@@ -9437,18 +9571,14 @@ int get_device_information_ccc(char *driver, char *bus, int bus_count, int devic
   if (zeros_found)
   {
     char command[255];
-    strcpy(command, "ls /sys/bus/pci/drivers/");
-    strcat(command, driver);
-    strcat(command, "/");
-    strcat(command, bus);
-    strcat(command, "/");
-    strcat(command, check_location);
-    strcat(command, check_host);
-    strcat(command, check_target);
-    strcat(command, check_zeros);
-    strcat(command, "block");
+    snprintf(command, sizeof command, "ls /sys/bus/pci/drivers/%s/%s/%s%s%s%sblock", driver, bus, check_location, check_host, check_target,
+             check_zeros);
 
     FILE *fp = popen(command, "r");
+    if (popen_succeeded_ccc(fp, command) != 0)
+    {
+      return (-1);
+    }
     int cols = 255;
     char line[cols];
     while (fgets(line, sizeof line, fp))
@@ -9466,7 +9596,7 @@ int get_device_information_ccc(char *driver, char *bus, int bus_count, int devic
       if (strcmp(line, "") != 0)
       {
         // fprintf (stdout, "found bkock\n");  //debug
-        strcpy(device_name_ccc[current_device_count], line);
+        snprintf(device_name_ccc[current_device_count], sizeof(device_name_ccc[current_device_count]), "%s", line);
       }
       break;
     }
@@ -10283,6 +10413,11 @@ int read_ncq_error_log_ccc(void)
 {
   void *temp_buffer;
   temp_buffer = malloc(ccc_main_buffer_size_ccc);
+  if (temp_buffer == NULL)
+  {
+    fprintf(stderr, "Error allocating memory (%s)\n", strerror(errno));
+    return (-1);
+  }
   memcpy(temp_buffer, ccc_buffer_ccc, ccc_main_buffer_size_ccc);
   unsigned long long ccc_main_buffer_size_bak = ccc_main_buffer_size_ccc;
   ccc_main_buffer_size_ccc = 512;
@@ -10426,8 +10561,14 @@ int read_rebuild_assist_log_ccc(void)
 
   unsigned char rebuild_assist_buffer[LOG_PAGE_SIZE];
   memcpy(&rebuild_assist_buffer, ccc_buffer_ccc, LOG_PAGE_SIZE);
+  unsigned int rebuild_assist_length = rebuild_assist_buffer[7];
+  if (rebuild_assist_length > REBUILD_ASSIST_FIELD_LENGTH)
+  {
+    fprintf(stderr, "Rebuild assist log length %u exceeds maximum, limiting to %u\n", rebuild_assist_length, REBUILD_ASSIST_FIELD_LENGTH);
+    rebuild_assist_length = REBUILD_ASSIST_FIELD_LENGTH;
+  }
   rebuild_assist_log_data_ccc.flags = rebuild_assist_buffer[0];
-  rebuild_assist_log_data_ccc.length = rebuild_assist_buffer[7];
+  rebuild_assist_log_data_ccc.length = rebuild_assist_length;
   memset(rebuild_assist_log_data_ccc.mask, 0, sizeof(rebuild_assist_log_data_ccc.mask));
   memset(rebuild_assist_log_data_ccc.disabled, 0, sizeof(rebuild_assist_log_data_ccc.disabled));
   int i;
