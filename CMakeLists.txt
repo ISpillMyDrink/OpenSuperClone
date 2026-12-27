@@ -32,6 +32,10 @@ set(OSC_DRIVER_MMAPMDB_NAME "oscdrivermap_mdb" CACHE STRING "OSCDriver MMAPMDB n
 # If the DEBUG option is enabled, set the build type to Debug and add the define DEBUG
 option(DEBUG "Enable Debugging" OFF)
 
+# Optionally install the Asclepius udev rules that create the tty aliases used
+# by the Asclepius relay/current monitor board.
+option(ASCLEPIUS "Install Asclepius udev rules" OFF)
+
 if(DEBUG)
     set(CMAKE_BUILD_TYPE Debug)
     add_definitions(-DDEBUG)

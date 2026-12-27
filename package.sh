@@ -10,11 +10,18 @@ for arg in "$@"; do
     fi
 done
 
+CMAKE_OPTIONS=""
+for arg in "$@"; do
+    if [ "$arg" = "asclepius" ]; then
+        CMAKE_OPTIONS="$CMAKE_OPTIONS -DASCLEPIUS=ON"
+    fi
+done
+
 [ ! -d build ] && mkdir build
 
 echo "Configuring..."
 
-cmake -S . -B ./build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+cmake -S . -B ./build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr $CMAKE_OPTIONS
 
 if [ $? -ne 0 ]; then
     echo "CMake failed. Aborting."

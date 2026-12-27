@@ -16,7 +16,7 @@ CMAKE_INSTALL_PREFIX=/usr
 
 for arg in "$@"; do
     if [ "$arg" = "debug" ]; then
-        CMAKE_OPTIONS="-DDEBUG=ON"
+        CMAKE_OPTIONS="$CMAKE_OPTIONS -DDEBUG=ON"
         CMAKE_BUILD_TYPE=Debug
         CMAKE_INSTALL_PREFIX=./Debug
     fi

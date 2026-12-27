@@ -40,6 +40,18 @@ if [ -d /usr/share/locale ]; then
     done
 fi
 
+if [ -d /usr/share/opensuperclone ]; then
+    sudo rm -rf /usr/share/opensuperclone
+fi
+
+# Optional Asclepius udev rules may have been installed by install.sh asclepius.
+if [ -f /etc/udev/rules.d/99-asclepius.rules ]; then
+    sudo rm -f /etc/udev/rules.d/99-asclepius.rules
+    if command -v udevadm >/dev/null; then
+        sudo udevadm control --reload-rules 2>/dev/null || true
+    fi
+fi
+
 echo "Done uninstalling OpenSuperClone from /usr/..."
 
 if ! command -v dkms >/dev/null; then
