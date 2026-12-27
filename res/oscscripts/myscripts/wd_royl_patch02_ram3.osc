@@ -1,4 +1,4 @@
-
+# WARNING: This writes drive RAM. A failed or incorrect write can lock up the drive.
 
 seti $printhelp = $printhelp
 seti $help = $help

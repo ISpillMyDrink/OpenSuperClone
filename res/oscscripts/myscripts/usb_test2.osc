@@ -11,7 +11,7 @@ if $help = 1
   previousscript
 endif
 
-include usb_subroutines
+include usb_subroutines.osc
 
 gosub set_usb_definitions
 
@@ -43,7 +43,7 @@ while 1 = 1
   echo "U571 usb relay control"
   echo "q) Quit"
   echo "p) Previous menu"
-  echo "h) Toggle script help
+  echo "h) Toggle script help"
   echo "1) energize 1"
   echo "2) energize 2"
   echo "3) energize 1 2"
@@ -53,7 +53,7 @@ while 1 = 1
     exit 0
   endif
 
-  echo "Enter your choice:
+  echo "Enter your choice:"
   userinput $choicestring
 
   if $choicestring = q

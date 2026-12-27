@@ -10,7 +10,7 @@ if $help = 1
   echo 'And my experience so far is that the data is usually encoded and totally useless.'
   echo "So don't get your hopes up about using this command to get any worthwhile data."
   echo 'It is mainly a demonstration of using the SCT commands.'
-  echo 'Example: opensuperclone --tool -t /dev/sdb -f ata48_sct_readlong sector=100 file=="sector100.bin'
+  echo 'Example: opensuperclone --tool -t /dev/sdb -f ata_sct_readlong sector=100 file=="sector100.bin"'
   if $printhelp = 1
     exit 0
   endif

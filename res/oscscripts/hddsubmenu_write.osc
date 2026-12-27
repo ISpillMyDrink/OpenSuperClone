@@ -1,4 +1,5 @@
 seti $printhelp = $printhelp
+seti $help = $help
 
 
 while 1 = 1

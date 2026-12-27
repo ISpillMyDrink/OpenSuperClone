@@ -1,4 +1,4 @@
-
+# WARNING: This writes drive RAM. A failed or incorrect write can lock up the drive.
 
 seti $printhelp = $printhelp
 seti $help = $help
@@ -250,7 +250,7 @@ subroutine dump_ram
     seti $position = $position + $ram_read_block_size
   done
 
-  if remainder != 0
+  if $remainder != 0
     seti $write_offset = $write_offset + $read_size
     seti $read_size = $remainder
     hex

@@ -44,7 +44,7 @@ if $divide_check != 0
 endif
 
 seti $modsearch = 2
-seti $filename = "mod02ram.bin"
+sets $filename = "mod02ram.bin"
 
 
 gosub find_ram_size
@@ -334,7 +334,7 @@ endsubroutine
 
 subroutine dump_module
   hex
-  echo "wposition=0x" $wposition "  wsize=0x" $write_size
+  echo "position=0x" $module_position "  size=0x" $module_length
   decimal
   writescratchpad $filename 0 $module_position $module_length
   echo "dumped mod02 from ram to file " $filename

@@ -311,7 +311,7 @@ subroutine read_chs
     seti $sector = $sector + 1
   done
 
-  if remainder != 0
+  if $remainder != 0
     echo "WE SHOULD NEVER GET HERE"
   endif
 
@@ -393,7 +393,7 @@ subroutine read_wedge
     seti $sector = $sector + 1
   done
 
-  if remainder != 0
+  if $remainder != 0
     echo "WE SHOULD NEVER GET HERE"
   endif
 

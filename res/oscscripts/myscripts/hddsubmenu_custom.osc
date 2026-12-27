@@ -1,4 +1,5 @@
 seti $printhelp = $printhelp
+seti $help = $help
 
 while 1 = 1
   echo " "
@@ -15,7 +16,7 @@ while 1 = 1
   echo "7) WD royl dump rom"
   echo "8) Read log ext"
   echo "9) WD royl write mod"
-  echo "10) WD royl dump rom v2"
+  echo "10) WD royl read ROM alternate"
   echo "11) HGST super smart"
   echo "12) Rebuild assist read"
   echo "13) Rebuild assist enable"
@@ -54,99 +55,99 @@ while 1 = 1
     endif
 
   elseif $choicestring = 1
-    loadscript wd_old_find_password
+    loadscript wd_old_find_password.osc
     break
 
   elseif $choicestring = 2
-    loadscript wd_royl_find_password
+    loadscript wd_royl_find_password.osc
     break
 
   elseif $choicestring = 3
-    loadscript ata_image_device_advanced_dma
+    loadscript ata_image_device_advanced_dma.osc
     break
 
   elseif $choicestring = 4
-    loadscript ata_image_device_test_dma
+    loadscript ata_image_device_test_dma.osc
     break
 
   elseif $choicestring = 5
-    loadscript wd_royl_dump_mod01
+    loadscript wd_royl_dump_mod01.osc
     break
 
   elseif $choicestring = 6
-    loadscript wd_royl_dump_mod_select
+    loadscript wd_royl_dump_mod_select.osc
     break
 
   elseif $choicestring = 7
-    loadscript wd_royl_dump_rom
+    loadscript wd_royl_dump_rom.osc
     break
 
   elseif $choicestring = 8
-    loadscript ata_read_log_ext
+    loadscript ata_read_log_ext.osc
     break
 
   elseif $choicestring = 9
-    loadscript wd_royl_write_mod
+    loadscript wd_royl_write_mod.osc
     break
 
   elseif $choicestring = 10
-    loadscript wd_royl_dump_rom_v2
+    loadscript wd_royl_read_rom_alt.osc
     break
 
   elseif $choicestring = 11
-    loadscript hgst_smart_data
+    loadscript hgst_smart_data.osc
     break
 
   elseif $choicestring = 12
-    loadscript rebuild_assist_read
+    loadscript rebuild_assist_read.osc
     break
 
   elseif $choicestring = 13
-    loadscript rebuild_assist_enable
+    loadscript ../ata_rebuild_assist_enable.osc
     break
 
   elseif $choicestring = 14
-    loadscript rebuild_assist_disable
+    loadscript ../ata_rebuild_assist_disable.osc
     break
 
   elseif $choicestring = 15
-    loadscript rebuild_assist_test
+    loadscript rebuild_assist_test.osc
     break
 
   elseif $choicestring = 16
-    loadscript rebuild_assist_test2
+    loadscript rebuild_assist_test2.osc
     break
 
   elseif $choicestring = 17
-    loadscript ata_execute_diagnostic
+    loadscript ../ata_execute_diagnostic.osc
     break
 
   elseif $choicestring = 18
-    loadscript process_mod02
+    loadscript process_mod02.osc
     break
 
   elseif $choicestring = 19
-    loadscript scsi_read10
+    loadscript scsi_read10.osc
     break
 
   elseif $choicestring = 20
-    loadscript scsi_read12
+    loadscript scsi_read12.osc
     break
 
   elseif $choicestring = 21
-    loadscript sense_data_test2
+    loadscript sense_data_test2.osc
     break
 
   elseif $choicestring = 22
-    loadscript ata48_write_uncorrectable_pattern
+    loadscript ata48_write_uncorrectable_pattern.osc
     break
 
   elseif $choicestring = 23
-    loadscript ata_sct_error_control_timer
+    loadscript ata_sct_error_control_timer.osc
     break
 
   elseif $choicestring = 99
-    loadscript usb_menu
+    loadscript usb_menu.osc
     break
 
 

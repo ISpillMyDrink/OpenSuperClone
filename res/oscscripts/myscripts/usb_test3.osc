@@ -1,3 +1,6 @@
+# CAUTION: Raw USB test script. Some menu entries send device commands;
+# only run it on a drive whose data you can lose.
+
 seti $printhelp = $printhelp
 seti $help = $help
 if $help = 1
@@ -15,6 +18,10 @@ endif
 # make sure not to set this anyplace else
 sets $null = ""
 
+# set this to itself for use with the menu system
+# make sure not to set this anyplace else
+# if it was not previously set it will = 0
+seti $using_menu = $using_menu
 
 
 # requesttype
@@ -64,7 +71,7 @@ while 1 = 1
   echo "usb mass storage test functions"
   echo "q) Quit"
   echo "p) Previous menu"
-  echo "h) Toggle script help
+  echo "h) Toggle script help"
   echo "1) test identify"
   echo "2) read sectors"
   echo "3) bulk only reset"
@@ -93,7 +100,7 @@ while 1 = 1
     exit 0
   endif
 
-  echo "Enter your choice:
+  echo "Enter your choice:"
   userinput $choicestring
 
   if $choicestring = q
@@ -259,7 +266,7 @@ subroutine getendpointstatus
   sendusbcontrolmsg $usbrequesttype $usbrequest $usbvalue $usbindex
   seti $endpointinstatus = usbbuffer 0 w
   printusbbuffer 0 2
-  echo "endpoint in status return=" $usb_return_status "
+  echo "endpoint in status return=" $usb_return_status
   seti $usbindex = $USB_ENDPOINT_OUT
   sendusbcontrolmsg $usbrequesttype $usbrequest $usbvalue $usbindex
   seti $endpointoutstatus = usbbuffer 0 w
@@ -1116,7 +1123,6 @@ endsubroutine
 
 subroutine dousbreset
   usbreset
-  
 endsubroutine
 
 

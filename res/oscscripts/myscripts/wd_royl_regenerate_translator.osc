@@ -1,4 +1,5 @@
-
+# WARNING: This regenerates the drive translator. A failed operation can make the
+# drive unusable. Make a full backup before running it.
 
 include good_subroutines.osc
 gosub regenerate_translator

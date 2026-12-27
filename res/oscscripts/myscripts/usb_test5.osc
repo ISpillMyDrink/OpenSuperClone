@@ -1,8 +1,11 @@
+# CAUTION: Raw USB test script. Some menu entries send device commands;
+# only run it on a drive whose data you can lose.
+
 seti $printhelp = $printhelp
 seti $help = $help
 if $help = 1
   echo 'usb test 3.'
-  echo 'Example: opensuperclone --tool -f usb_test3'
+  echo 'Example: opensuperclone --tool -f usb_test5'
   if $printhelp = 1
     exit 0
   endif
@@ -64,7 +67,7 @@ while 1 = 1
   echo "usb mass storage test functions"
   echo "q) Quit"
   echo "p) Previous menu"
-  echo "h) Toggle script help
+  echo "h) Toggle script help"
   echo "1) identify"
   echo "2) read 10"
   echo "3) bulk only reset"
@@ -78,13 +81,13 @@ while 1 = 1
   echo "11) read capacity 10"
   echo "12) get csw"
   echo "13) sdinquiry"
-  echo "14) sdinitialize
+  echo "14) sdinitialize"
 
   if $printhelp = 1
     exit 0
   endif
 
-  echo "Enter your choice:
+  echo "Enter your choice:"
   userinput $choicestring
 
   if $choicestring = q
@@ -229,7 +232,7 @@ subroutine getendpointstatus
   sendusbcontrolmsg $usbrequesttype $usbrequest $usbvalue $usbindex
   seti $endpointinstatus = usbbuffer 0 w
   printusbbuffer 0 2
-  echo "endpoint in status return=" $usb_return_status "
+  echo "endpoint in status return=" $usb_return_status
   seti $usbindex = $USB_ENDPOINT_OUT
   sendusbcontrolmsg $usbrequesttype $usbrequest $usbvalue $usbindex
   seti $endpointoutstatus = usbbuffer 0 w

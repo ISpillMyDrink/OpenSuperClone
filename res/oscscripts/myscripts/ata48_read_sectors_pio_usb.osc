@@ -7,8 +7,8 @@ if $help = 1
   echo '"count" is the number of sectors to read (max 65536).'
   echo 'This also requires the string variable "file" to be set.'
   echo '"file" is the name of the file the data will be written to.'
-  echo 'Example: opensuperclone --tool -t /dev/sda -f ata48_read_sectors_pio sector=0 count=1 file=="sector0.bin"'
-  echo 'Example: opensuperclone --tool -t /dev/sda -f ata28_read_sectors_pio sector=2048 count=16 file=="sectors2048-2053.bin"'
+  echo 'Example: opensuperclone --tool -t /dev/sda -f ata48_read_sectors_pio_usb sector=0 count=1 file=="sector0.bin"'
+  echo 'Example: opensuperclone --tool -t /dev/sda -f ata48_read_sectors_pio_usb sector=2048 count=16 file=="sectors2048-2053.bin"'
   if $printhelp = 1
     exit 0
   endif

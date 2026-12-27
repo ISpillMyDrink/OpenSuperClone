@@ -4,7 +4,7 @@ if $help = 1
   echo 'This will read the drive and write the data to an image file.'
   echo 'It uses DMA read commands and adjusts if extended commands are supported.'
   echo 'Please note that this program is in no way optimized for this,'
-  echo ' and is very limited in features.
+  echo ' and is very limited in features.'
   echo 'This is not meant as a robust way to image a device.'
   echo 'Making an image using a script file will never be as fast as possible.'
   echo 'Reads are done in blocks (clusters) of 256 sectors.'
@@ -28,7 +28,7 @@ if $help = 1
   echo 'If imagefile is blank then no image file will be produced.'
 
   echo 'Example:'
-  echo 'opensuperclone --tool -t /dev/sda -f ata_image_device softtimeout=0 startsector=0 endsector=0 logfile=="image.log" imagefile=="image.bin"'
+  echo 'opensuperclone --tool -t /dev/sda -f ata_image_device_dma softtimeout=0 startsector=0 endsector=0 logfile=="image.log" imagefile=="image.bin"'
   if $printhelp = 1
     exit 0
   endif

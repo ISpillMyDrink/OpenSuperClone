@@ -1,3 +1,6 @@
+# WARNING: This writes to the drive. Make an image first and confirm the
+# target sector range before continuing.
+
 seti $printhelp = $printhelp
 seti $help = $help
 if $help = 1
@@ -5,7 +8,7 @@ if $help = 1
   echo 'This requires number variables "sector" and "count" to be set.'
   echo '"sector" is the starting sector to write.'
   echo '"count" is the number of sectors to write (max 65536).'
-  echo 'Example: opensuperclone --tool -t /dev/sda -f ata48_write_sectors_pio sector=0 count=1'
+  echo 'Example: opensuperclone --tool -t /dev/sda -f ata48_erase_sectors_pio sector=0 count=1'
   if $printhelp = 1
     exit 0
   endif

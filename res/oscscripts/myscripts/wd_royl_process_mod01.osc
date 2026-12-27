@@ -17,6 +17,15 @@ include good_subroutines.osc
 # set the filename to be read
 sets $filename = "mod01.bin"
 
+# size the scratchpad from the file before reading it
+getfilesize $filename
+seti $scratchpad_size = $error_level
+if $scratchpad_size < 0
+  echo "ERROR! File " $filename " not found!"
+  previousscript
+endif
+scratchpadsize $scratchpad_size
+clearscratchpad
 
 # read the sectors from the file
 readscratchpad $filename 0 0 $scratchpad_size
@@ -37,6 +46,11 @@ printscratchpad 0 4
 seti $mod_id = scratchpad 8 w
 hex
 echo "Module ID = 0x" $mod_id
+# find how many sectors the module contains
+seti $mod_length_sectors = scratchpad 0xa
+seti $tempnum = scratchpad 0xb
+seti $tempnum = $tempnum > 8
+seti $mod_length_sectors = $mod_length_sectors + $tempnum
 echo "Size in sectors = 0x" $mod_length_sectors
 seti $checksum = scratchpad 0xc dw
 echo "32 bit checksum = 0x" $checksum

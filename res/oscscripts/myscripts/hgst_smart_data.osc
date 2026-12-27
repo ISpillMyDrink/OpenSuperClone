@@ -2,7 +2,7 @@ seti $printhelp = $printhelp
 seti $help = $help
 if $help = 1
   echo 'This will read the smart data from the drive and display the results.'
-  echo 'Example: opensuperclone --tool -t /dev/sda -f ata_smart_data'
+  echo 'Example: opensuperclone --tool -t /dev/sda -f hgst_smart_data'
   if $printhelp = 1
     exit 0
   endif

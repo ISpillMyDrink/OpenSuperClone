@@ -1,11 +1,12 @@
 seti $printhelp = $printhelp
+seti $help = $help
 
 while 1 = 1
   echo " "
   echo "Device information menu"
   echo "q) Quit"
   echo "p) Previous menu"
-  echo "h) Toggle script help
+  echo "h) Toggle script help"
   echo "1) USB test 1"
   echo "2) USB test 2"
   echo "3) USB test 3"
@@ -17,7 +18,7 @@ while 1 = 1
     exit 0
   endif
 
-  echo "Enter your choice:
+  echo "Enter your choice:"
   userinput $choicestring
 
   if $choicestring = q
@@ -36,23 +37,23 @@ while 1 = 1
     endif
 
   elseif $choicestring = 1
-    loadscript usb_test1
+    loadscript usb_test1.osc
     break
 
   elseif $choicestring = 2
-    loadscript usb_test2
+    loadscript usb_test2.osc
     break
 
   elseif $choicestring = 3
-    loadscript usb_test3
+    loadscript usb_test3.osc
     break
 
   elseif $choicestring = 4
-    loadscript usb_test4
+    loadscript usb_test4.osc
     break
 
   elseif $choicestring = 5
-    loadscript usb_test5
+    loadscript usb_test5.osc
     break
 
 

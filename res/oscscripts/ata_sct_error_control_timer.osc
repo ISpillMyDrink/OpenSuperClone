@@ -1,3 +1,5 @@
+# CAUTION: Setting the timer changes drive error handling until the next power cycle.
+
 seti $help = $help
 seti $printhelp = $printhelp
 if $help = 1

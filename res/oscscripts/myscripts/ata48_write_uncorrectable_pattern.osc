@@ -1,3 +1,6 @@
+# WARNING: This writes to the drive. Make an image first and confirm the
+# target sector range before continuing.
+
 seti $printhelp = $printhelp
 seti $help = $help
 if $help = 1
@@ -8,7 +11,7 @@ if $help = 1
   echo '"count" is the number of sectors to write (max 65536).'
   echo '"space" is the space between the bad writes.'
   echo '"number" is the number of times to repeat the pattern.'
-  echo 'Example: opensuperclone --tool -t /dev/sda -f ata48_write_uncorrectable sector=0 count=1 space=10 number=10'
+  echo 'Example: opensuperclone --tool -t /dev/sda -f ata48_write_uncorrectable_pattern sector=0 count=1 space=10 number=10'
   if $printhelp = 1
     exit 0
   endif

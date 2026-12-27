@@ -1,3 +1,5 @@
+# WARNING: This changes drive rebuild-assist state. Record the current state first.
+
 seti $help = $help
 seti $printhelp = $printhelp
 if $help = 1

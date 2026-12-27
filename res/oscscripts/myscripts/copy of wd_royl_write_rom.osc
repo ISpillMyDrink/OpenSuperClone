@@ -207,7 +207,7 @@ subroutine identify_device
   sets $compare = "WDC"
   if $wdcheck != $compare
     echo "Model: " $model
-    echo "Drive is not WD
+    echo "Drive is not WD"
     #previousscript
   endif
 

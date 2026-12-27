@@ -1,4 +1,5 @@
-
+# WARNING: This writes to the drive service area. A failed or incorrect write can
+# make the drive unusable. Make a full backup before running it.
 
 seti $printhelp = $printhelp
 seti $help = $help

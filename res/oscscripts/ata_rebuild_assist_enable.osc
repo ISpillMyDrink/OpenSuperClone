@@ -1,3 +1,5 @@
+# CAUTION: This writes a device log page. Record the current setting first.
+
 seti $help = $help
 seti $printhelp = $printhelp
 if $help = 1

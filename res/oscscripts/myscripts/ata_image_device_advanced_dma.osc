@@ -28,7 +28,7 @@ if $show_help = 1
   echo 'If imagefile is blank then no image file will be produced.'
 
   echo 'Example:'
-  echo 'opensuperclone --tool -t /dev/sda -f ata_image_device timeout=0 startsector=0 endsector=0 logfile=="image.log" imagefile=="image.bin"'
+  echo 'opensuperclone --tool -t /dev/sda -f ata_image_device_advanced_dma timeout=0 startsector=0 endsector=0 logfile=="image.log" imagefile=="image.bin"'
   echo 'Hit ENTER to continue...'
   userinput $choicestring
   previousscript
