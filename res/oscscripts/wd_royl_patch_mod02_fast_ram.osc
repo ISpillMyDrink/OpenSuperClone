@@ -307,7 +307,7 @@ subroutine process_ram
         seti $mod_length_sectors = scratchpad $working_offset
         seti $working_offset = $search_position + 0xb
         seti $tempnum = scratchpad $working_offset
-        seti $tempnum = $tempnum > 8
+        seti $tempnum = $tempnum < 8
         seti $mod_length_sectors = $mod_length_sectors + $tempnum
 
         #echo "Size in sectors = 0x" $mod_length_sectors
