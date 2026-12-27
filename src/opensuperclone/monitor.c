@@ -273,7 +273,10 @@ int mon_copy_range(const mon_t *m, uint32_t t_min_ms, uint32_t t_max_ms, mon_sam
     // Decimate evenly, reserving the final slot for the newest sample so
     // the trace reaches the right-hand edge of the plot.
     int span = last - first;
-    step = span / (max_out - 1);
+    if (max_out > 1)
+    {
+      step = span / (max_out - 1);
+    }
 
     if (step < 1)
     {

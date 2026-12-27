@@ -10,6 +10,18 @@
 #include "opensuperclone.h"
 #include "speed_monitor.h"
 
+// Append source to a fixed-size text buffer, keeping it NUL-terminated even
+// when the text has to be truncated.
+static void append_text_ccc(char *destination, size_t destination_size, const char *source)
+{
+  size_t used = strlen(destination);
+  if (used >= destination_size)
+  {
+    return;
+  }
+  snprintf(destination + used, destination_size - used, "%s", source);
+}
+
 // Definitions for opensuperclone.h globals
 bool forced_exit_ccc = false;
 char *debugfile_ccc = "opensuperclone_debug.log";
@@ -482,6 +494,11 @@ int main(int argc, char **argv)
   int argcount;
   for (argcount = 0; argcount < argc; argcount++)
   {
+    size_t used = strlen(full_command_line_ccc);
+    if (used + strlen(argv[argcount]) + 2 > sizeof(full_command_line_ccc))
+    {
+      break;
+    }
     strcat(full_command_line_ccc, argv[argcount]);
     strcat(full_command_line_ccc, " ");
   }
@@ -694,8 +711,8 @@ int main(int argc, char **argv)
     time_t mytime;
     mytime = time(NULL);
     fprintf(debug_file_ccc, "%s", ctime(&mytime));
-    fprintf(debug_file_ccc, "disk_1 = %s\n", disk_1_ccc);
-    fprintf(debug_file_ccc, "script_file = %s\n", log_file_ccc);
+    fprintf(debug_file_ccc, "disk_1 = %s\n", disk_1_ccc != NULL ? disk_1_ccc : "");
+    fprintf(debug_file_ccc, "script_file = %s\n", log_file_ccc != NULL ? log_file_ccc : "");
   }
 
   if (do_indentation_ccc)
@@ -720,14 +737,13 @@ int main(int argc, char **argv)
     // get remaining arguments that are not options
     while ((argc - optind) > 0)
     {
+      if (argument_count_ccc >= MAX_ARGUMENTS)
+      {
+        fprintf(stderr, "ERROR! Number of arguments exceeded the maximum of %d.\n", MAX_ARGUMENTS);
+        exit(1);
+      }
       argument_ccc[argument_count_ccc] = argv[optind++];
       argument_count_ccc++;
-    }
-
-    if (argument_count_ccc > MAX_ARGUMENTS)
-    {
-      fprintf(stderr, "ERROR! Number of arguments exceeded the maximum of %d.\n", MAX_ARGUMENTS);
-      exit(1);
     }
 
     if (verbose_ccc & DEBUG1)
@@ -766,14 +782,13 @@ int main(int argc, char **argv)
     // get remaining arguments that are not options
     while ((argc - optind) > 0)
     {
+      if (argument_count_ccc >= MAX_ARGUMENTS)
+      {
+        fprintf(stderr, "ERROR! Number of arguments exceeded the maximum of %d.\n", MAX_ARGUMENTS);
+        exit(1);
+      }
       argument_ccc[argument_count_ccc] = argv[optind++];
       argument_count_ccc++;
-    }
-
-    if (argument_count_ccc > MAX_ARGUMENTS)
-    {
-      fprintf(stderr, "ERROR! Number of arguments exceeded the maximum of %d.\n", MAX_ARGUMENTS);
-      exit(1);
     }
 
     if (verbose_ccc & DEBUG1)
@@ -2064,9 +2079,13 @@ int read_log_file_ccc(char *log_file)
             message_now_ccc(tempmessage_ccc);
             found_error = 1;
           }
-          snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "%d=  %d  0x%08llx  0x%08llx  0x%08llx\n", real_line_number, i, lposition_ccc[i], lsize_ccc[i],
-                   lstatus_ccc[i]); // debug
-          message_debug_ccc(tempmessage_ccc, DEBUG14);
+          if (i < log_rows_ccc)
+          {
+            snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "%d=  %d  0x%08llx  0x%08llx  0x%08llx\n", real_line_number, i, lposition_ccc[i],
+                     lsize_ccc[i],
+                     lstatus_ccc[i]); // debug
+            message_debug_ccc(tempmessage_ccc, DEBUG14);
+          }
           i++;
         }
       }
@@ -2406,7 +2425,15 @@ int read_log_file_ccc(char *log_file)
             }
             else if (strcmp(raw_command, "sectorsize") == 0)
             {
-              sector_size_ccc = strtoll(raw_data, NULL, 0);
+              long long parsed_sector_size = strtoll(raw_data, NULL, 0);
+              if (parsed_sector_size >= MIN_SECTORSIZE && parsed_sector_size <= MAX_SECTORSIZE)
+              {
+                sector_size_ccc = parsed_sector_size;
+              }
+              else
+              {
+                fprintf(stderr, "Error: Invalid sector size in log file, ignoring\n");
+              }
             }
             else if (strcmp(raw_command, "blockoffset") == 0)
             {
@@ -2507,7 +2534,7 @@ int read_log_file_ccc(char *log_file)
             else if (strcmp(raw_command, "commandtocall") == 0)
             {
               // fprintf (stdout, "command= %s\n", raw_data);    //debug
-              strcpy(command_to_call_ccc, raw_data);
+              snprintf(command_to_call_ccc, sizeof command_to_call_ccc, "%s", raw_data);
             }
             else if (strcmp(raw_command, "primaryrelayonerror") == 0)
             {
@@ -2520,7 +2547,7 @@ int read_log_file_ccc(char *log_file)
             else if (strcmp(raw_command, "powercommandtocall") == 0)
             {
               // fprintf (stdout, "powercommand= %s\n", raw_data);    //debug
-              strcpy(power_command_to_call_ccc, raw_data);
+              snprintf(power_command_to_call_ccc, sizeof power_command_to_call_ccc, "%s", raw_data);
             }
             else if (strcmp(raw_command, "primaryrelaypowercycle") == 0)
             {
@@ -2548,7 +2575,7 @@ int read_log_file_ccc(char *log_file)
             }
             else if (strcmp(raw_command, "driverdiskname") == 0)
             {
-              strcpy(virtual_driver_name_ccc, raw_data);
+              snprintf(virtual_driver_name_ccc, sizeof virtual_driver_name_ccc, "%s", raw_data);
             }
             else if (strcmp(raw_command, "driverminclustersize") == 0)
             {
@@ -2584,7 +2611,16 @@ int read_log_file_ccc(char *log_file)
             }
             else if (strcmp(raw_command, "sectorsizeadjust") == 0)
             {
-              output_sector_size_adjustment_ccc = strtoll(raw_data, NULL, 0);
+              long long parsed_adjustment = strtoll(raw_data, NULL, 0);
+              if (parsed_adjustment < -128)
+              {
+                parsed_adjustment = -128;
+              }
+              if (parsed_adjustment > 128)
+              {
+                parsed_adjustment = 128;
+              }
+              output_sector_size_adjustment_ccc = parsed_adjustment;
             }
             else if (strcmp(raw_command, "ioscsionly") == 0)
             {
@@ -2628,14 +2664,14 @@ int read_log_file_ccc(char *log_file)
             analyze_line = 2;
             char raw_data[MAX_LINE_LENGTH] = "";
             sscanf(line, "%[^\n]", raw_data);
-            strcat(analyze_text_ccc, raw_data);
+            append_text_ccc(analyze_text_ccc, sizeof analyze_text_ccc, raw_data);
           }
           else
           {
-            strcat(analyze_text_ccc, "\n");
+            append_text_ccc(analyze_text_ccc, sizeof analyze_text_ccc, "\n");
             char raw_data[MAX_LINE_LENGTH] = "";
             sscanf(line, "%[^\n]", raw_data);
-            strcat(analyze_text_ccc, raw_data);
+            append_text_ccc(analyze_text_ccc, sizeof analyze_text_ccc, raw_data);
           }
 
           // parse the read statistics
@@ -2707,6 +2743,11 @@ int read_log_file_ccc(char *log_file)
             }
             else
             {
+              if (analyze_data_ccc.slowsections + 8 > MAXANALYZESLOW)
+              {
+                logfile_variance_line = 0;
+                continue;
+              }
               int raw_low_1 = 0;
               int raw_high_1 = 0;
               int raw_low_2 = 0;
@@ -2784,6 +2825,11 @@ int read_log_file_ccc(char *log_file)
             }
             else
             {
+              if (analyze_data_ccc.sections >= MAXANALYZESECTIONS)
+              {
+                logfile_zone_line = 0;
+                continue;
+              }
               int raw_zone = 0;
               int raw_total = 0;
               int raw_good = 0;
@@ -2819,7 +2865,7 @@ int read_log_file_ccc(char *log_file)
             smart_line = 2;
             char raw_data[MAX_LINE_LENGTH] = "";
             sscanf(line, "%[^\n]", raw_data);
-            strcat(smart_data_text_ccc, raw_data);
+            append_text_ccc(smart_data_text_ccc, sizeof smart_data_text_ccc, raw_data);
 
             // read the smart version number
             char raw_version[MAX_LINE_LENGTH] = "";
@@ -2829,10 +2875,10 @@ int read_log_file_ccc(char *log_file)
           }
           else
           {
-            strcat(smart_data_text_ccc, "\n");
+            append_text_ccc(smart_data_text_ccc, sizeof smart_data_text_ccc, "\n");
             char raw_data[MAX_LINE_LENGTH] = "";
             sscanf(line, "%[^\n]", raw_data);
-            strcat(smart_data_text_ccc, raw_data);
+            append_text_ccc(smart_data_text_ccc, sizeof smart_data_text_ccc, raw_data);
 
             // read the smart data
             char raw_id[MAX_LINE_LENGTH] = "";
@@ -2845,15 +2891,18 @@ int read_log_file_ccc(char *log_file)
 
             sscanf(line, "# %s %s %s %s %s %s %[^\n]", raw_id, raw_flags, raw_current, raw_worst, raw_threshold, raw_raw, raw_name);
 
-            smart_data_ccc.id[smart_data_ccc.value_count] = strtoll(raw_id, NULL, 10);
-            smart_data_ccc.flags[smart_data_ccc.value_count] = strtoll(raw_flags, NULL, 16);
-            smart_data_ccc.current[smart_data_ccc.value_count] = strtoll(raw_current, NULL, 10);
-            smart_data_ccc.worst[smart_data_ccc.value_count] = strtoll(raw_worst, NULL, 10);
-            smart_data_ccc.threshold[smart_data_ccc.value_count] = strtoll(raw_threshold, NULL, 10);
-            smart_data_ccc.raw[smart_data_ccc.value_count] = strtoll(raw_raw, NULL, 16);
-            strncpy(smart_data_ccc.name[smart_data_ccc.value_count], raw_name, 256);
+            if (smart_data_ccc.value_count >= 0 && smart_data_ccc.value_count < (int)(sizeof smart_data_ccc.id / sizeof smart_data_ccc.id[0]))
+            {
+              smart_data_ccc.id[smart_data_ccc.value_count] = strtoll(raw_id, NULL, 10);
+              smart_data_ccc.flags[smart_data_ccc.value_count] = strtoll(raw_flags, NULL, 16);
+              smart_data_ccc.current[smart_data_ccc.value_count] = strtoll(raw_current, NULL, 10);
+              smart_data_ccc.worst[smart_data_ccc.value_count] = strtoll(raw_worst, NULL, 10);
+              smart_data_ccc.threshold[smart_data_ccc.value_count] = strtoll(raw_threshold, NULL, 10);
+              smart_data_ccc.raw[smart_data_ccc.value_count] = strtoll(raw_raw, NULL, 16);
+              snprintf(smart_data_ccc.name[smart_data_ccc.value_count], sizeof(smart_data_ccc.name[smart_data_ccc.value_count]), "%s", raw_name);
 
-            smart_data_ccc.value_count++;
+              smart_data_ccc.value_count++;
+            }
           }
         }
       }
@@ -2862,7 +2911,10 @@ int read_log_file_ccc(char *log_file)
     // if used up allocated memory then increase it
     if (i >= log_rows_ccc)
     {
-      increase_log_memory_ccc(1000);
+      if (increase_log_memory_ccc(1000) != 0)
+      {
+        found_error = 1;
+      }
     }
 
     if (found_error)
@@ -3010,9 +3062,13 @@ int read_domain_file_ccc(char *domain_file)
             message_now_ccc(tempmessage_ccc);
             found_error = -1;
           }
-          snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "%d=  %d  0x%08llx  0x%08llx  0x%08llx\n", real_line_number, i, lposition_ccc[i], lsize_ccc[i],
-                   lstatus_ccc[i]); // debug
-          message_debug_ccc(tempmessage_ccc, DEBUG14);
+          if (i < log_rows_ccc)
+          {
+            snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "%d=  %d  0x%08llx  0x%08llx  0x%08llx\n", real_line_number, i, lposition_ccc[i],
+                     lsize_ccc[i],
+                     lstatus_ccc[i]); // debug
+            message_debug_ccc(tempmessage_ccc, DEBUG14);
+          }
           i++;
         }
 
@@ -3119,9 +3175,13 @@ int read_domain_file_ccc(char *domain_file)
             // if only size did not align then do nothing as it was already cut by the divide
           }
 
-          snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "%d=  %d  0x%08llx  0x%08llx  0x%08llx\n", real_line_number, i, lposition_ccc[i], lsize_ccc[i],
-                   lstatus_ccc[i]); // debug
-          message_debug_ccc(tempmessage_ccc, DEBUG14);
+          if (i < log_rows_ccc)
+          {
+            snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "%d=  %d  0x%08llx  0x%08llx  0x%08llx\n", real_line_number, i, lposition_ccc[i],
+                     lsize_ccc[i],
+                     lstatus_ccc[i]); // debug
+            message_debug_ccc(tempmessage_ccc, DEBUG14);
+          }
           i++;
         }
 
@@ -3519,9 +3579,13 @@ int read_ddrescue_log_ccc(char *log_file)
             // if only size did not align then do nothing as it was already cut by the divide
           }
 
-          snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "%d=  %d  0x%08llx  0x%08llx  0x%08llx\n", real_line_number, i, lposition_ccc[i], lsize_ccc[i],
-                   lstatus_ccc[i]); // debug
-          message_debug_ccc(tempmessage_ccc, DEBUG14);
+          if (i < log_rows_ccc)
+          {
+            snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "%d=  %d  0x%08llx  0x%08llx  0x%08llx\n", real_line_number, i, lposition_ccc[i],
+                     lsize_ccc[i],
+                     lstatus_ccc[i]); // debug
+            message_debug_ccc(tempmessage_ccc, DEBUG14);
+          }
           i++;
         }
       }
@@ -3718,9 +3782,13 @@ int read_ddrescue_domain_ccc(char *domain_file)
             // if only size did not align then do nothing as it was already cut by the divide
           }
 
-          snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "%d=  %d  0x%08llx  0x%08llx  0x%08llx\n", real_line_number, i, lposition_ccc[i], lsize_ccc[i],
-                   lstatus_ccc[i]); // debug
-          message_debug_ccc(tempmessage_ccc, DEBUG14);
+          if (i < log_rows_ccc)
+          {
+            snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "%d=  %d  0x%08llx  0x%08llx  0x%08llx\n", real_line_number, i, lposition_ccc[i],
+                     lsize_ccc[i],
+                     lstatus_ccc[i]); // debug
+            message_debug_ccc(tempmessage_ccc, DEBUG14);
+          }
           i++;
         }
         found_current = 1;
@@ -3869,8 +3937,13 @@ int write_logfile_ccc(char *log_file, int time_sec)
 
     // write a temp logfile so the original still exists if system crashes during log write
     char tmp_logfile[1024];
-    strcpy(tmp_logfile, log_file);
-    strcat(tmp_logfile, ".tmp");
+    if (strlen(log_file) + sizeof(".tmp") > sizeof(tmp_logfile))
+    {
+      snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "Log file name is too long.\n");
+      message_error_ccc(tempmessage_ccc);
+      return (1);
+    }
+    snprintf(tmp_logfile, sizeof(tmp_logfile), "%s.tmp", log_file);
     FILE *writefile;
     writefile = fopen(tmp_logfile, "w");
     if (writefile == NULL)
@@ -4094,8 +4167,13 @@ int write_logfile_ccc(char *log_file, int time_sec)
     if (!no_log_backup_ccc && !disable_log_backup_ccc && (access(log_file, F_OK) != -1))
     {
       char backup_logfile[1024];
-      strcpy(backup_logfile, log_file);
-      strcat(backup_logfile, ".bak");
+      if (strlen(log_file) + sizeof(".bak") > sizeof(backup_logfile))
+      {
+        snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "Log file name is too long.\n");
+        message_error_ccc(tempmessage_ccc);
+        return (1);
+      }
+      snprintf(backup_logfile, sizeof(backup_logfile), "%s.bak", log_file);
       if (rename(log_file, backup_logfile) != 0)
       {
         snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "Renaming %s to %s failed (%s).\n", log_file, backup_logfile, strerror(errno));
@@ -4162,8 +4240,13 @@ int write_domainfile_ccc(char *log_file, int time_sec)
 
     // write a temp logfile so the original still exists if system crashes during log write
     char tmp_logfile[1024];
-    strcpy(tmp_logfile, log_file);
-    strcat(tmp_logfile, ".tmp");
+    if (strlen(log_file) + sizeof(".tmp") > sizeof(tmp_logfile))
+    {
+      snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "Log file name is too long.\n");
+      message_error_ccc(tempmessage_ccc);
+      return (1);
+    }
+    snprintf(tmp_logfile, sizeof(tmp_logfile), "%s.tmp", log_file);
     FILE *writefile;
     writefile = fopen(tmp_logfile, "w");
     if (writefile == NULL)
@@ -4215,8 +4298,13 @@ int write_domainfile_ccc(char *log_file, int time_sec)
     if (!no_log_backup_ccc && (access(log_file, F_OK) != -1))
     {
       char backup_logfile[1024];
-      strcpy(backup_logfile, log_file);
-      strcat(backup_logfile, ".bak");
+      if (strlen(log_file) + sizeof(".bak") > sizeof(backup_logfile))
+      {
+        snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "Log file name is too long.\n");
+        message_error_ccc(tempmessage_ccc);
+        return (1);
+      }
+      snprintf(backup_logfile, sizeof(backup_logfile), "%s.bak", log_file);
       if (rename(log_file, backup_logfile) != 0)
       {
         snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "Renaming %s to %s failed (%s).\n", log_file, backup_logfile, strerror(errno));
@@ -4703,6 +4791,12 @@ int complete_log_reset_ccc(void)
 
 int set_initial_data_from_log_ccc(int newproject)
 {
+  if (total_lines_ccc < 1)
+  {
+    snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "Error: No valid log lines to load\n");
+    message_error_ccc(tempmessage_ccc);
+    return (-1);
+  }
   start_position_ccc = lposition_ccc[0];
   end_position_ccc = lposition_ccc[total_lines_ccc - 1] + lsize_ccc[total_lines_ccc - 1];
   source_total_size_ccc = end_position_ccc - start_position_ccc;
@@ -5105,9 +5199,11 @@ int do_fill_ccc(int status, long long mask)
       // long long end_position_bak = end_position_ccc;
       // total_filled_ccc = 0;
       total_filled_ccc = current_position_ccc;
+      unsigned long long main_buffer_size_bak = ccc_main_buffer_size_ccc;
       ccc_main_buffer_size_ccc = (unsigned long long)original_cluster_size_ccc * sector_size_ccc;
       if (set_main_buffer_ccc() != 0)
       {
+        ccc_main_buffer_size_ccc = main_buffer_size_bak;
         return OUTPUT_DEVICE_ERROR_RETURN_CODE;
       }
       memset(ccc_buffer_ccc, 0, ccc_main_buffer_size_ccc);
@@ -10569,9 +10665,11 @@ int read_chunk_ccc(long long position, int size)
     last_read_size_ccc = (long long)size * sector_size_ccc;
   }
 
+  unsigned long long main_buffer_size_bak = ccc_main_buffer_size_ccc;
   ccc_main_buffer_size_ccc = (unsigned long long)size * sector_size_ccc;
   if (set_main_buffer_ccc() != 0)
   {
+    ccc_main_buffer_size_ccc = main_buffer_size_bak;
     return INPUT_DEVICE_ERROR_RETURN_CODE;
   }
   memset(ccc_buffer_ccc, 0, ccc_main_buffer_size_ccc);
@@ -13221,9 +13319,12 @@ char *host_error_code_ccc(int code)
     break;
 
   default:
-    message = "Unknown code                  ";
-    sprintf(message, "Unknown code %d", code);
+  {
+    static char unknown_message[32];
+    snprintf(unknown_message, sizeof unknown_message, "Unknown code %d", code);
+    message = unknown_message;
     break;
+  }
   }
 
   return message;
@@ -13243,11 +13344,19 @@ int open_target_destination_ccc(void)
       strcpy(command, "mount | grep ' / '|cut -d' ' -f 1");
       FILE *fp = popen(command, "r");
       char line[255];
-      while (fgets(line, sizeof line, fp))
+      line[0] = '\0';
+      if (fp != NULL)
       {
-        break;
+        while (fgets(line, sizeof line, fp))
+        {
+          break;
+        }
+        pclose(fp);
       }
-      pclose(fp);
+      else
+      {
+        fprintf(stderr, "Error running command '%s' (%s)\n", command, strerror(errno));
+      }
       if (strncmp(disk_2_ccc, line, 8) == 0)
       {
         snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, _("Error: Destination is detected to be the host OS drive"));
@@ -13375,11 +13484,19 @@ int open_source_disk_ccc(void)
       snprintf(command, sizeof(command), "mount | grep %s", disk_1_ccc);
       FILE *fp = popen(command, "r");
       char line[255];
-      while (fgets(line, sizeof line, fp))
+      line[0] = '\0';
+      if (fp != NULL)
       {
-        break;
+        while (fgets(line, sizeof line, fp))
+        {
+          break;
+        }
+        pclose(fp);
       }
-      pclose(fp);
+      else
+      {
+        fprintf(stderr, "Error running command '%s' (%s)\n", command, strerror(errno));
+      }
       if (strncmp(disk_1_ccc, line, 8) == 0)
       {
         snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, _("Error: Source is detected to be mounted"));
@@ -14109,11 +14226,19 @@ int process_source_ccc(void)
     FILE *fp = popen(command, "r");
     int cols = 255;
     char line[cols];
-    while (fgets(line, sizeof line, fp))
+    line[0] = '\0';
+    if (fp != NULL)
     {
-      break;
+      while (fgets(line, sizeof line, fp))
+      {
+        break;
+      }
+      pclose(fp);
     }
-    pclose(fp);
+    else
+    {
+      fprintf(stderr, "Error running command '%s' (%s)\n", command, strerror(errno));
+    }
     char name[cols];
     char model[cols];
     char raw_size[cols];
@@ -14709,13 +14834,14 @@ int extract_smart_data_ccc(void)
   uint16_t version;
   memcpy(&version, smart_data, 2);
   snprintf(temp, sizeof(temp), "# %s %d\n", "SMART data structure version", version);
-  snprintf(smart_data_text_ccc, sizeof(smart_data_text_ccc), "%s", temp);
+  snprintf(smart_data_text_ccc, sizeof smart_data_text_ccc, "%s", temp);
 
   smart_data_ccc.smart_version = version;
+  smart_data_ccc.value_count = 0;
 
   snprintf(temp, sizeof(temp), "# %s    \t%s  \t%s  \t%s  \t%s  \t%s      \t%s", "ID", "Flags", "Current", "Worst", "Threshold", "Raw data",
            "Attribute name");
-  strncat(smart_data_text_ccc, temp, sizeof(smart_data_text_ccc) - strlen(smart_data_text_ccc) - 1);
+  append_text_ccc(smart_data_text_ccc, sizeof smart_data_text_ccc, temp);
   uint8_t threshold = 0;
   int offset = 2;
   int count = 0;
@@ -14738,16 +14864,16 @@ int extract_smart_data_ccc(void)
     if (threshold_data_valid && id > 0)
     {
       int tcount = 0;
-      // int toffset = 2;
+      int toffset = 2;
       while (tcount < 30)
       {
         uint8_t tid;
-        memcpy(&tid, threshold_data + offset, 1);
+        memcpy(&tid, threshold_data + toffset, 1);
         if (tid == id)
         {
-          memcpy(&threshold, threshold_data + offset + 1, 1);
+          memcpy(&threshold, threshold_data + toffset + 1, 1);
         }
-        // toffset += 12;
+        toffset += 12;
         tcount++;
       }
     }
@@ -14756,17 +14882,20 @@ int extract_smart_data_ccc(void)
     {
       snprintf(temp, sizeof(temp), "\n# %03d  \t0x%04x   \t%03d  \t%03d  \t%03d  \t0x%014llx    \t%s", id, flags, current, worst, threshold,
                (unsigned long long)raw, name);
-      strncat(smart_data_text_ccc, temp, sizeof(smart_data_text_ccc) - strlen(smart_data_text_ccc) - 1);
+      append_text_ccc(smart_data_text_ccc, sizeof smart_data_text_ccc, temp);
 
       // add the smart data to the smart data array
-      smart_data_ccc.id[smart_data_ccc.value_count] = id;
-      smart_data_ccc.flags[smart_data_ccc.value_count] = flags;
-      smart_data_ccc.current[smart_data_ccc.value_count] = current;
-      smart_data_ccc.worst[smart_data_ccc.value_count] = worst;
-      smart_data_ccc.threshold[smart_data_ccc.value_count] = threshold;
-      smart_data_ccc.raw[smart_data_ccc.value_count] = (unsigned long long)raw;
-      snprintf(smart_data_ccc.name[smart_data_ccc.value_count], sizeof(smart_data_ccc.name[smart_data_ccc.value_count]), "%s", name);
-      smart_data_ccc.value_count++;
+      if (smart_data_ccc.value_count >= 0 && smart_data_ccc.value_count < (int)(sizeof smart_data_ccc.id / sizeof smart_data_ccc.id[0]))
+      {
+        smart_data_ccc.id[smart_data_ccc.value_count] = id;
+        smart_data_ccc.flags[smart_data_ccc.value_count] = flags;
+        smart_data_ccc.current[smart_data_ccc.value_count] = current;
+        smart_data_ccc.worst[smart_data_ccc.value_count] = worst;
+        smart_data_ccc.threshold[smart_data_ccc.value_count] = threshold;
+        smart_data_ccc.raw[smart_data_ccc.value_count] = (unsigned long long)raw;
+        snprintf(smart_data_ccc.name[smart_data_ccc.value_count], sizeof(smart_data_ccc.name[smart_data_ccc.value_count]), "%s", name);
+        smart_data_ccc.value_count++;
+      }
     }
 
     offset += 12;
@@ -15475,6 +15604,10 @@ void update_clone_settings_ccc(void)
   // Settings can come from a template/project file, not only the spin
   // buttons. Clamp values that would divide by zero or request an allocation
   // larger than the clone buffer before they reach the clone engine.
+  if (clone_settings_ccc.sector_size < MIN_SECTORSIZE || clone_settings_ccc.sector_size > MAX_SECTORSIZE)
+  {
+    clone_settings_ccc.sector_size = DEFAULT_SECTOR_SIZE;
+  }
   if (clone_settings_ccc.block_size < 1)
   {
     clone_settings_ccc.block_size = 1;
@@ -15483,13 +15616,31 @@ void update_clone_settings_ccc(void)
   {
     clone_settings_ccc.block_size = MAX_BLOCKSIZE;
   }
+  int max_cluster_size = MAX_CLUSTERSIZE;
+  int buffer_cluster_limit = MAX_BUFFER_SIZE / clone_settings_ccc.sector_size;
+  if (buffer_cluster_limit < max_cluster_size)
+  {
+    max_cluster_size = buffer_cluster_limit;
+  }
+  if (max_cluster_size < clone_settings_ccc.block_size)
+  {
+    max_cluster_size = clone_settings_ccc.block_size;
+  }
   if (clone_settings_ccc.cluster_size < clone_settings_ccc.block_size)
   {
     clone_settings_ccc.cluster_size = clone_settings_ccc.block_size;
   }
-  if (clone_settings_ccc.cluster_size > MAX_BUFFER_SIZE)
+  if (clone_settings_ccc.cluster_size > max_cluster_size)
   {
-    clone_settings_ccc.cluster_size = MAX_BUFFER_SIZE;
+    clone_settings_ccc.cluster_size = max_cluster_size;
+  }
+  if (clone_settings_ccc.retries < 0)
+  {
+    clone_settings_ccc.retries = 0;
+  }
+  if (clone_settings_ccc.retries > MAX_RETRIES)
+  {
+    clone_settings_ccc.retries = MAX_RETRIES;
   }
   if (clone_settings_ccc.input_offset < 0)
   {
@@ -16886,6 +17037,16 @@ int rebuild_assist_map_heads_ccc(void)
   }
 
   FILE *headmap_debug_file = fopen("headmap_debug.log", "w");
+  if (headmap_debug_file == NULL)
+  {
+    snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "error creating headmap debug log\n");
+    message_error_ccc(tempmessage_ccc);
+    snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "error mapping heads");
+    message_error_ccc(tempmessage_ccc);
+    print_gui_error_message_ccc(error_message_ccc, _("Error!"), 1);
+    clear_error_message_ccc();
+    return -1;
+  }
   fprintf(headmap_debug_file, "%s %s headmap debug file created at ", title_ccc, version_number_ccc);
   time_t mytime;
   mytime = time(NULL);
@@ -17209,6 +17370,13 @@ int rebuild_assist_map_heads_ccc(void)
     }
     fprintf(stdout, "working heads = %d\n", heads_in_pattern);
     fprintf(headmap_debug_file, "working heads = %d\n", heads_in_pattern);
+
+    if (heads_in_pattern < 1)
+    {
+      snprintf(tempmessage_ccc, TEMP_MESSAGE_SIZE, "unable to determine heads in pattern\n");
+      message_error_ccc(tempmessage_ccc);
+      return (-1);
+    }
 
     // check that the pattern repeats
     int pattern_fail = 0;
